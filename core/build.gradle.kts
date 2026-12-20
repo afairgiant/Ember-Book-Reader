@@ -26,10 +26,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
         unitTests {
@@ -114,4 +110,10 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation("net.sf.kxml:kxml2:2.3.0")
     testImplementation("org.json:json:20231013")
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
