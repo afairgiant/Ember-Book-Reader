@@ -179,11 +179,14 @@ private fun TopGenresChart(genres: List<GrimmoryGenreStat>) {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = countOf(genre.bookCount, "book"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        // Grimmory 3.6+ doesn't count books per genre.
+                        genre.bookCount?.let { bookCount ->
+                            Text(
+                                text = countOf(bookCount, "book"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Box(

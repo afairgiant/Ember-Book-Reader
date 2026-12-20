@@ -18,7 +18,6 @@ import com.ember.reader.core.repository.ReadingSessionRepository
 import com.ember.reader.core.repository.ServerRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
-import java.time.Year
 import java.time.temporal.WeekFields
 import javax.inject.Inject
 import kotlinx.coroutines.async
@@ -105,7 +104,8 @@ class StatsViewModel @Inject constructor(
     private suspend fun loadGrimmoryStats(server: Server) {
         val baseUrl = server.url
         val serverId = server.id
-        val currentYear = Year.now().value
+        val today = LocalDate.now()
+        val currentYear = today.year
 
         try {
             coroutineScope {
@@ -125,8 +125,11 @@ class StatsViewModel @Inject constructor(
                     grimmoryClient.getGenreStats(baseUrl, serverId).getOrNull()
                 }
                 val timelineDeferred = async {
-                    val week = LocalDate.now().get(WeekFields.ISO.weekOfWeekBasedYear())
-                    grimmoryClient.getReadingTimeline(baseUrl, serverId, currentYear, week).getOrNull()
+                    // The ISO week and the year it belongs to: around New Year that year can
+                    // differ from the calendar year (2027-01-01 is in week 53 of 2026).
+                    val weekYear = today.get(WeekFields.ISO.weekBasedYear())
+                    val week = today.get(WeekFields.ISO.weekOfWeekBasedYear())
+                    grimmoryClient.getReadingTimeline(baseUrl, serverId, weekYear, week).getOrNull()
                 }
                 val scatterDeferred = async {
                     grimmoryClient.getSessionScatter(baseUrl, serverId, currentYear).getOrNull()
