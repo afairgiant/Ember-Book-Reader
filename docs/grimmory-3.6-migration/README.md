@@ -67,7 +67,7 @@ Order: PR 1 → PR 2 → PR 3. PR 2 depends on the fallback helper PR 1 adds.
 | `GET app/notebook/books` | page `GET notebook` and group by `bookId` | 3.0.0 | `notebook/books` is capped at 50, no authors or cover |
 | `GET app/notebook/books/{id}/entries` | `GET notebook?bookId={id}` | 3.0.0 | entries carry `bookTitle`/`primaryBookType` |
 
-## `/api/v1/user-stats/*` → `/api/v1/stats/reading/*` (3.6-only: fall back to user-stats on 404)
+## `/api/v1/user-stats/*` → `/api/v1/stats/reading/*` (3.6-only: fall back to user-stats when missing)
 
 Send `tz=<ZoneId.systemDefault()>` on every call (defaults to UTC). Weekdays are ISO (1 = Monday).
 Audiobook time is now included.

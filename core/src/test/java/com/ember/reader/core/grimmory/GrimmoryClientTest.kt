@@ -64,6 +64,13 @@ class GrimmoryClientTest {
         headers = headersOf(HttpHeaders.ContentType, "application/json")
     )
 
+    /** What Grimmory sends for a path it doesn't map, `/api/...` included: its web page. */
+    private fun io.ktor.client.engine.mock.MockRequestHandleScope.webPageResponse() = respond(
+        content = ByteReadChannel("<!doctype html><html><body>Grimmory</body></html>"),
+        status = HttpStatusCode.OK,
+        headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8")
+    )
+
     @Nested
     inner class HealthCheck {
 
@@ -255,7 +262,7 @@ class GrimmoryClientTest {
                 MockEngine { request ->
                     paths += request.url.encodedPath
                     if (request.url.encodedPath == "/api/v1/books/page") {
-                        jsonResponse("{}", HttpStatusCode.NotFound)
+                        webPageResponse()
                     } else {
                         jsonResponse("""[{"id":1,"title":"Book 1","authors":[]}]""")
                     }

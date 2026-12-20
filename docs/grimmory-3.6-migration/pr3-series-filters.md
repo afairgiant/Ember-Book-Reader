@@ -35,7 +35,7 @@ sheet reads them.
      scope facet, `facet_logic=or`, `size=100`, and paged until done or a cap (say 1,000 authors). On a
      404 →
   2. 3.3–3.5 (`BROWSE_BOOKS`): `GET books/facets` with the scope facet and `facet_logic=or`. Take the
-     `author` and `language` groups' inline links. On a 404 →
+     `author` and `language` groups' inline links. When missing (an HTML reply or a 404) →
   3. 3.0–3.2: today's `app/filter-options`.
 - [ ] Scope parameter: `libraryId` → `facet=library:{id}`; `shelfId` → `facet=shelf:{id}`;
       `magicShelfId` → `facet=shelf:magic:{id}`.
@@ -59,7 +59,7 @@ sheet reads them.
 
 Primary: keep `app/series` (it's the only source of `booksRead`, `seriesTotal` and covers).
 
-- [ ] Wrap it in a fallback (`GrimmoryFeature.APP_SERIES`). On a 404, use the degraded path:
+- [ ] Wrap it in a fallback (`GrimmoryFeature.APP_SERIES`). When missing (an HTML reply or a 404), use the degraded path:
   - 3.6+: page through `GET books/facets/series?size=100` → `GrimmoryAppSeries(seriesName = value,
     bookCount = numberOfItems)`, with no authors, covers, `booksRead` or `seriesTotal`.
   - Sort client-side by name or book count. Progress-based sorts aren't possible, so the sort menu should

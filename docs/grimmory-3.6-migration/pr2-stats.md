@@ -11,7 +11,7 @@ the fallback. Fix the New Year week bug.
 
 ## Approach (decided)
 
-- New `GrimmoryFeature.STATS_V2`: try `/stats/reading/*`, and on a 404 use `/user-stats/*`.
+- New `GrimmoryFeature.STATS_V2`: try `/stats/reading/*`, and when it's missing (an HTML reply, see PR 1) use `/user-stats/*`.
 - **Keep the UI models** (`GrimmoryStreakResponse`, `GrimmoryTimelineEntry`, `GrimmoryPeakHour`,
   `GrimmoryFavoriteDay`, `GrimmorySessionScatter`, `GrimmoryBookDistributions`, `GrimmoryGenreStat` in
   `GrimmoryModels.kt`, around lines 290–394). Map the new responses into them, so the stats sections

@@ -21,8 +21,8 @@ Stop calling every deprecated `/api/v1/app/*` endpoint except `app/series` and `
 3. **Fall back to the old endpoint only where the new one is missing on old servers.** Only
    `GET /api/v1/books/page` is newer than 3.0.0 (it arrived in **3.3.0**). Everything else in this PR exists
    in 3.0.0 and switches unconditionally.
-4. **Detect support by a 404, not by version.** `GET /api/v1/version` fetches from GitHub on every call
-   and dev builds report odd strings. Try the new endpoint; on 404, remember for that server (in memory,
+4. **Detect support by the reply, not by version.** `GET /api/v1/version` fetches from GitHub on every call
+   and dev builds report odd strings. Try the new endpoint; if it is missing, remember for that server (in memory,
    per app run) and use the old one.
 
 ## Server compatibility
@@ -263,3 +263,7 @@ Changes from the plan, and what was learned:
 - **Fallback reset** is wired to server save, re-login and delete (`ServerRepository`).
 - Not checked on a device: a server older than 3.3.0 (the fallback is unit-tested), PDF progress, a KOReader push,
   a magic shelf with books (the server has none).
+- **A missing endpoint answers 200 with the web page, not 404** (found on device on 2026-12-20, when the
+  test server turned out to lack the 3.6 stats endpoints). Grimmory serves `index.html` for every unmapped
+  path, `/api/...` included, on all versions. The fallback now also triggers on an HTML reply
+  (`GrimmoryEndpointMissingException`); before this fix, book lists would have failed on servers before 3.3.0.

@@ -48,6 +48,7 @@ internal suspend fun HttpClient.getBrowseBooks(
     if (!response.status.isSuccess()) {
         throw GrimmoryHttpException(response.status.value, "Browse books failed: ${response.status}")
     }
+    requireApiResponse(response, "/api/v1/books/page")
     return response.body()
 }
 

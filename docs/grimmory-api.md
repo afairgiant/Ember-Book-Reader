@@ -4,7 +4,7 @@ Reverse-engineered from Grimmory source (Spring Boot / Java 25) at tag **v3.0.0*
 Base URL: `http(s)://<server>:<port>` (default port 6060).
 
 > **v3.6.0 changes that affect Ember** (full mapping and plan: `docs/grimmory-3.6-migration/`):
-> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` and `app/filter-options` (no full replacement yet), and on servers before 3.3.0 the book lists (fallback on a 404).
+> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` and `app/filter-options` (no full replacement yet), and on servers before 3.3.0 the book lists (fallback when the endpoint is missing).
 > - Access tokens carry `scope: "api"` and refresh tokens are looked up by JWT ID, with no migration: every session from before the upgrade is rejected once.
 > - `PATCH /api/koreader/users/me/sync-progress-with-grimmory` / `-booklore` are gone: a kosync push always updates the native EPUB progress (xpointer → CFI; a Readium locator fails that conversion harmlessly).
 > - `FileMoveRequest` drops `bookIds` (Ember still sends it for older servers; unknown fields are ignored).
@@ -233,11 +233,13 @@ Response `200 BrowsePage<Book>`:
 
 There is no `hasNext`: it is `page.number + 1 < page.totalPages`. Each link's `rel` is a string or an array. Items are the full native [`Book`](#get-book-full); note that its `koreaderProgress` is `{percentage}` only, on a **0–100** scale (the KOReader 0–1 value × 100), with no device. Ember converts it back to 0–1.
 
+**A missing endpoint is not a 404.** Grimmory serves its web page (`index.html`, `200`, `text/html`) for any path it doesn't map, `/api/...` included (`WebMvcConfig`'s resource resolver, every version from 3.0.0). Ember treats an HTML reply to an API call as "this server lacks the endpoint" (`GrimmoryEndpointMissingException`), remembers that for the server, and uses the older endpoint.
+
 How Ember maps the deprecated app endpoints:
 
 | Deprecated | Native | Since |
 |---|---|---|
-| `GET app/books` | `books/page` with facets | 3.3.0 (older: app endpoint on a 404) |
+| `GET app/books` | `books/page` with facets | 3.3.0 (older: the app endpoint, see below) |
 | `GET app/books/search?q` | `books/page?query=q&sort=title` | 3.3.0 |
 | `GET app/books/continue-reading` | `books/page?sort=-lastReadTime&facet=read_status:READING&facet=read_status:RE_READING&facet=file_type:<each but AUDIOBOOK>`, rows without `lastReadTime` dropped | 3.3.0 |
 | `GET app/books/recently-added` | `books/page?sort=-addedOn`, kept to the last 30 days | 3.3.0 |

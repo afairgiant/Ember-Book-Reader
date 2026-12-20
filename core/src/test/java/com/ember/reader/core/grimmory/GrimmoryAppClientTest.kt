@@ -64,6 +64,13 @@ class GrimmoryAppClientTest {
         headers = headersOf(HttpHeaders.ContentType, "application/json")
     )
 
+    /** What Grimmory sends for a path it doesn't map, `/api/...` included: its web page. */
+    private fun io.ktor.client.engine.mock.MockRequestHandleScope.webPageResponse() = respond(
+        content = ByteReadChannel("<!doctype html><html><body>Grimmory</body></html>"),
+        status = HttpStatusCode.OK,
+        headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8")
+    )
+
     /** An empty `GET /api/v1/books/page` response. */
     private val emptyBrowseJson =
         """{"content":[],"page":{"number":0,"size":50,"totalElements":0,"totalPages":0},"links":[]}"""
@@ -191,7 +198,7 @@ class GrimmoryAppClientTest {
                 MockEngine { request ->
                     paths += request.url.encodedPath
                     if (request.url.encodedPath == "/api/v1/books/page") {
-                        jsonResponse("{}", HttpStatusCode.NotFound)
+                        webPageResponse()
                     } else {
                         jsonResponse(emptyAppPageJson)
                     }
@@ -258,7 +265,7 @@ class GrimmoryAppClientTest {
                 MockEngine { request ->
                     paths += request.url.encodedPath
                     if (request.url.encodedPath == "/api/v1/books/page") {
-                        jsonResponse("{}", HttpStatusCode.NotFound)
+                        webPageResponse()
                     } else {
                         jsonResponse(emptyAppPageJson)
                     }

@@ -36,6 +36,16 @@ class GrimmoryEndpointFallbackTest {
     }
 
     @Test
+    fun `the web page Grimmory serves for an unknown path also falls back`() = runTest {
+        val missing = Result.failure<String>(GrimmoryEndpointMissingException("/api/v1/books/page"))
+
+        assertEquals("legacy", call(modernResult = missing).getOrThrow())
+        assertEquals("legacy", call(modernResult = Result.success("modern")).getOrThrow())
+
+        assertEquals(1, modernCalls)
+    }
+
+    @Test
     fun `other failures are returned without falling back`() = runTest {
         val serverError = GrimmoryHttpException(500, "boom")
 
