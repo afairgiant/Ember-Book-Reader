@@ -106,6 +106,9 @@ class BookDetailViewModel @Inject constructor(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    /** Server id and Grimmory book id that [loadServer] last ran for from the book observer. */
+    private var loadedServerKey: Pair<Long, Long?>? = null
+
     fun dismissMessage() {
         _message.value = null
     }
@@ -137,7 +140,17 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             bookRepository.observeById(bookId).collect { book ->
                 _book.value = book
-                book?.serverId?.let { loadServer(it) }
+                // Room re-emits this book on every write to the books table, even an
+                // unrelated one. Loading the server detail writes to that table itself
+                // (the series' other books are upserted), so reloading on every emission
+                // loops forever. Load again only when the book moves to another server or
+                // Grimmory book; refreshFromServer() covers explicit reloads.
+                val serverId = book?.serverId
+                val serverKey = serverId?.let { it to book?.grimmoryBookId }
+                if (serverId != null && serverKey != loadedServerKey) {
+                    loadedServerKey = serverKey
+                    loadServer(serverId)
+                }
                 book?.let { loadHardcoverData(it) }
             }
         }
