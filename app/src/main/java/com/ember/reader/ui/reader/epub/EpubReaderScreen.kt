@@ -347,11 +347,13 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                         publication = state.publication
                     ).createFragmentFactory(
                         listener = linkListener,
-                        initialLocator = state.initialLocator,
-                        // Seed with the real, DataStore-backed prefs captured at
-                        // load-time so Readium doesn't render with defaults and
-                        // then reflow (which emits a shifted locator).
-                        initialPreferences = state.preferences.toEpubPreferences(customFonts),
+                        // After a rotation, carry on from the page being read.
+                        initialLocator = viewModel.currentLocator.value ?: state.initialLocator,
+                        // Seed with the real, DataStore-backed prefs so Readium doesn't render
+                        // with defaults and then reflow (which emits a shifted locator): those
+                        // captured at load-time, or after a rotation the ones in use now.
+                        initialPreferences = viewModel.readingPreferences(state)
+                            .toEpubPreferences(customFonts),
                         configuration = EpubNavigatorFragment.Configuration(
                             selectionActionModeCallback = selectionCallback
                         ).apply { declareCustomFonts(customFonts) }
