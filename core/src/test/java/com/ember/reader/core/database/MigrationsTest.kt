@@ -5,6 +5,8 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,21 @@ class MigrationsTest {
         emptyList(),
         FrameworkSQLiteOpenHelperFactory()
     )
+
+    /**
+     * Room 2.7+ opens the test database through androidx.sqlite's SupportSQLiteDriver, which
+     * checks the requested file against the helper's name with `substringAfterLast('/')`. On
+     * Windows the path Robolectric gives has backslashes, so every test here fails with "This
+     * driver is configured to open a database named ...". It is a bug in the driver, not in the
+     * migrations: these run on Linux, as CI does.
+     */
+    @Before
+    fun skipOnWindows() {
+        assumeFalse(
+            "androidx.sqlite's SupportSQLiteDriver can't open a database by a Windows path",
+            System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
+        )
+    }
 
     @Test
     fun migrate13To14_addsIndicesAndKeepsData() {

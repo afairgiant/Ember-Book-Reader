@@ -58,8 +58,16 @@ sealed interface SleepTimer {
         /** The lengths offered, in minutes. */
         val MINUTES = listOf(5, 10, 15, 30, 45, 60)
 
-        /** Sets the timer; its arguments are a timer's [toBundle]. Off cancels it. */
-        val SET_COMMAND = SessionCommand("com.ember.reader.audiobook.SET_SLEEP_TIMER", Bundle.EMPTY)
+        /**
+         * Sets the timer; its arguments are a timer's [toBundle]. Off cancels it.
+         *
+         * Lazy: since Kotlin 2.2 an interface's methods are JVM default methods, so calling one
+         * initializes the interface and this companion. Built eagerly, the command would be made
+         * then, and `Bundle.EMPTY` is null in unit tests, which only use the timer's logic.
+         */
+        val SET_COMMAND: SessionCommand by lazy {
+            SessionCommand("com.ember.reader.audiobook.SET_SLEEP_TIMER", Bundle.EMPTY)
+        }
 
         private const val KEY_KIND = "sleep_timer_kind"
         private const val KEY_ENDS_AT = "sleep_timer_ends_at"
