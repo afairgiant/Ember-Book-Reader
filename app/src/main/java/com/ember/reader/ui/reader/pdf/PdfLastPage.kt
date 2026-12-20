@@ -5,6 +5,9 @@ import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import com.github.barteksc.pdfviewer.PDFView
 import kotlinx.coroutines.delay
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.positions
 
 /*
  * The last page of a PDF, which Readium 3.1.2's Pdfium navigator can't reach.
@@ -19,6 +22,17 @@ import kotlinx.coroutines.delay
 
 /** Whether [page] (counted from 1) is the last of [pageCount], the page the navigator can't reach. */
 internal fun isLastPdfPage(page: Int, pageCount: Int): Boolean = pageCount > 1 && page >= pageCount
+
+/**
+ * The locator Ember uses for "on the last page", which the navigator never reports: its last
+ * position, with a progression of 1.0 so it can't be mistaken for the page before (which the
+ * navigator reports with the same position). Pages, percentages and bookmarks then work it out
+ * as the last page.
+ */
+internal suspend fun Publication.lastPdfPageLocator(): Locator? =
+    positions().lastOrNull()?.let { last ->
+        last.copy(locations = last.locations.copy(progression = 1.0, totalProgression = 1.0))
+    }
 
 /** The PDF view inside a Pdfium navigator [fragment], once its view exists. */
 internal fun pdfViewOf(fragment: Fragment?): PDFView? = fragment?.view?.let(::findPdfView)
@@ -41,8 +55,11 @@ internal fun PDFView.shownPage(): Int? = if (isRecycled || pageCount == 0) null 
 internal fun PDFView.showsLastPage(): Boolean = shownPage()?.let { isLastPdfPage(it, pageCount) } == true
 
 /**
- * Shows the last page, once the view has loaded its document: a navigator just made loads it
- * in the background, then jumps to its first page itself, so the jump waits for both.
+ * Shows the last page, once the view has loaded its document. A navigator just made loads it
+ * in the background (`jumpTo` does nothing before that), and when its first page renders it
+ * jumps back to the page it was opened at, which can come after this jump. So the jump is
+ * made again if the view lands back on the page before the last within [SETTLE_WINDOW_MS]:
+ * that is the navigator's own page for a last-page opening, not the reader scrolling.
  * Gives up (false) when the document doesn't load within [LOAD_TIMEOUT_MS].
  */
 internal suspend fun PDFView.showLastPage(): Boolean {
@@ -52,12 +69,17 @@ internal suspend fun PDFView.showLastPage(): Boolean {
         delay(POLL_MS)
         waited += POLL_MS
     }
-    // Let the navigator's own jump to its starting page (made when the first page renders) go first.
-    delay(SETTLE_MS)
-    jumpTo(pageCount - 1, false)
+    val last = pageCount - 1
+    jumpTo(last, false)
+    var settled = 0L
+    while (settled < SETTLE_WINDOW_MS) {
+        delay(POLL_MS)
+        settled += POLL_MS
+        if (!isRecycled && currentPage == last - 1) jumpTo(last, false)
+    }
     return true
 }
 
 private const val POLL_MS = 100L
 private const val LOAD_TIMEOUT_MS = 5_000L
-private const val SETTLE_MS = 300L
+private const val SETTLE_WINDOW_MS = 1_500L

@@ -45,9 +45,11 @@ import com.ember.reader.core.sync.SourceOutcome
 import com.ember.reader.ui.reader.epub.AutoScrollSpeed
 import com.ember.reader.ui.reader.epub.ReadAloud
 import com.ember.reader.ui.reader.pdf.isLastPdfPage
+import com.ember.reader.ui.reader.pdf.lastPdfPageLocator
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPage
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPercentage
 import com.ember.reader.ui.reader.pdf.pdfPageAt
+import com.ember.reader.ui.reader.pdf.pdfPageShown
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import javax.inject.Inject
@@ -200,6 +202,10 @@ class ReaderViewModel @Inject constructor(
      */
     var pdfLastPagePending: Boolean = false
 
+    /** A PDF's last page as a locator, which its navigator never reports (see PdfLastPage). */
+    var pdfLastPageLocator: Locator? = null
+        private set
+
     private val _currentLocator = MutableStateFlow<Locator?>(null)
     val currentLocator: StateFlow<Locator?> = _currentLocator.asStateFlow()
 
@@ -294,9 +300,15 @@ class ReaderViewModel @Inject constructor(
         // No locator opens a PDF's last page (see PdfLastPage): the screen goes there itself.
         if (loadedBook.format == BookFormat.PDF) {
             val pageCount = pub.positions().size
-            val targetPage = targetLocatorJson?.let(PdfBookmarkPage::of)
-                ?: localProgress?.takeIf { it.percentage > 0f }?.let { pdfPageAt(it.percentage, pageCount) }
+            // Opened at a bookmark or highlight: only its own page counts, never where the book
+            // was left (a bookmark from before pages were kept has none, and opens by locator).
+            val targetPage = if (targetLocatorJson != null) {
+                PdfBookmarkPage.of(targetLocatorJson)
+            } else {
+                localProgress?.takeIf { it.percentage > 0f }?.let { pdfPageAt(it.percentage, pageCount) }
+            }
             pdfLastPagePending = targetPage != null && isLastPdfPage(targetPage, pageCount)
+            pdfLastPageLocator = pub.lastPdfPageLocator()
         }
 
         // Wait for the real (DataStore-backed) preferences before handing the
@@ -787,14 +799,9 @@ class ReaderViewModel @Inject constructor(
             val totalProg = locator.locations.totalProgression
             when {
                 totalProg != null && totalPages != null && totalPages > 0 -> {
-                    // Derive page from totalProgression and convert to page-based %
-                    val lastPageStart = (totalPages - 1).toFloat() / totalPages
-                    val currentPage = if (totalProg.toFloat() >= lastPageStart - 0.01f) {
-                        totalPages
-                    } else {
-                        kotlin.math.ceil(totalProg.toFloat() * totalPages)
-                            .toInt().coerceIn(1, totalPages)
-                    }
+                    // The page the navigator shows (1.0 for the last page, which Ember reports
+                    // itself: see PdfLastPage), as a page-based percentage.
+                    val currentPage = pdfPageShown(totalProg, totalPages)
                     if (totalPages <= 1) {
                         1f
                     } else {

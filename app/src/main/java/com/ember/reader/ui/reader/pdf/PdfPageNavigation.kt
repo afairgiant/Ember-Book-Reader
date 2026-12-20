@@ -1,6 +1,5 @@
 package com.ember.reader.ui.reader.pdf
 
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
@@ -42,16 +41,15 @@ internal fun positionOpeningPdfPage(page: Int, pageCount: Int): Int? =
 
 /**
  * The page (counted from 1) the navigator is showing, from the progression it reports.
- * The last page never reports 1.0, so anything from the start of it on counts as the last.
+ *
+ * Showing page k it reports the position after it, whose progression is k / pages, so the
+ * page is that times the page count. The last page reports nothing at all: Ember gives the
+ * view model a progression of 1.0 for it instead (see `lastPdfPageLocator`), which comes out
+ * as the last page here.
  */
 internal fun pdfPageShown(totalProgression: Double, pageCount: Int): Int {
     if (pageCount <= 1) return 1
-    val lastPageStart = (pageCount - 1).toDouble() / pageCount
-    return if (totalProgression >= lastPageStart - 0.01) {
-        pageCount
-    } else {
-        ceil(totalProgression * pageCount).toInt().coerceIn(1, pageCount)
-    }
+    return (totalProgression * pageCount).roundToInt().coerceIn(1, pageCount)
 }
 
 /**

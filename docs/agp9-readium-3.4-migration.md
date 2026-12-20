@@ -89,10 +89,10 @@ All of it must change together with the version, or pages shift the other way.
 | Where | Today | With 3.4.0 |
 |---|---|---|
 | `PdfPageNavigation.positionOpeningPdfPage` | asks for position page + 1 (last page capped) | position = page |
-| `PdfPageNavigation.pdfPageShown` | `ceil(totalProgression × pages)`, with a last-page guess | the locator's `locations.position` |
-| `ReaderViewModel.saveProgress` (PDF %) | duplicates that guess | page from `position`, % = (page − 1) / (pages − 1) |
+| `PdfPageNavigation.pdfPageShown` | `round(totalProgression × pages)` (page k reports position k + 1) | the locator's `locations.position` |
+| `ReaderViewModel.saveProgress` (PDF %) | page from `pdfPageShown` | page from `position`, % = (page − 1) / (pages − 1) |
 | `CfiLocatorConverter.pdfPage` (core) | `position − 1` | `position` |
-| `PdfLastPage.kt`, `pdfLastPagePending`, the `compileOnly` AndroidPdfViewer, the last-page branch of `goToPdfPage` | needed because no locator reaches the last page | **remove**; `go()` reaches every page |
+| `PdfLastPage.kt`, `pdfLastPagePending`, `pdfLastPageLocator`, the last-page poll and pause check in `PdfReaderScreen`, the `compileOnly` AndroidPdfViewer, the last-page branch of `goToPdfPage` | needed because no locator reaches the last page | **remove**; `go()` reaches every page |
 | `sessionLocation` (reading sessions sent to Grimmory) | PDF `position`, one too high | correct with no change |
 
 ### Stored data

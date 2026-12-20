@@ -33,7 +33,10 @@ class PdfPageNavigationTest {
     fun `the page shown comes from the progression, and the last page from its start on`() {
         assertEquals(1, pdfPageShown(0.0, pageCount = 232))
         assertEquals(200, pdfPageShown(200.0 / 232, pageCount = 232))
-        assertEquals(232, pdfPageShown(231.0 / 232, pageCount = 232))
+        // The page before the last is not the last: a tolerance here saved it as 100%.
+        assertEquals(231, pdfPageShown(231.0 / 232, pageCount = 232))
+        assertEquals(229, pdfPageShown(229.0 / 232, pageCount = 232))
+        assertEquals(232, pdfPageShown(1.0, pageCount = 232))
         assertEquals(1, pdfPageShown(0.4, pageCount = 1))
     }
 
