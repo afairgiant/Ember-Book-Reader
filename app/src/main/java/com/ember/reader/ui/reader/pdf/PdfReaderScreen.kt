@@ -159,7 +159,19 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
         if (preferences.volumePageTurn && nav != null) {
             com.ember.reader.MainActivity.volumeKeyHandler = { forward ->
                 scope.launch {
-                    if (forward) nav.goForward() else nav.goBackward()
+                    // The navigator can't turn onto the last page or back off it (it doesn't
+                    // know it's there after a jump; see PdfLastPage): the view does those two.
+                    val pdfView = pdfViewOf(nav)
+                    val shown = pdfView?.shownPage()
+                    val pageCount = pdfView?.pageCount ?: 0
+                    when {
+                        shown != null && !forward && isLastPdfPage(shown, pageCount) ->
+                            pdfView.jumpTo(shown - 2, false)
+                        shown != null && forward && isLastPdfPage(shown + 1, pageCount) ->
+                            pdfView.jumpTo(shown, false)
+                        forward -> nav.goForward()
+                        else -> nav.goBackward()
+                    }
                 }
             }
         } else {
@@ -191,15 +203,20 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
 
             // The navigator reports nothing on the last page, so the page label, the bookmark
             // button and the saved progress would keep the page before; it can also report its
-            // own starting page after a jump there. Watch the view, and whenever it shows the
-            // last page and the reader thinks otherwise, report the last page.
+            // own starting page after a jump there. And leaving the last page it may report
+            // nothing either (its own locator hasn't changed). So watch the view: whenever it
+            // and the reader disagree about being on the last page, put the reader right.
             LaunchedEffect(navigator) {
                 val nav = navigator ?: return@LaunchedEffect
                 val lastPage = viewModel.pdfLastPageLocator ?: return@LaunchedEffect
                 while (true) {
                     delay(LAST_PAGE_POLL_MS)
-                    if (pdfViewOf(nav)?.showsLastPage() == true && viewModel.currentLocator.value != lastPage) {
+                    val onLastPage = pdfViewOf(nav)?.showsLastPage() ?: continue
+                    val readerOnLastPage = viewModel.currentLocator.value == lastPage
+                    if (onLastPage && !readerOnLastPage) {
                         viewModel.onLocatorChanged(lastPage)
+                    } else if (!onLastPage && readerOnLastPage) {
+                        viewModel.onLocatorChanged(nav.currentLocator.value)
                     }
                 }
             }
