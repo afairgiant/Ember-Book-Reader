@@ -77,8 +77,7 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(KosyncProgressResult(kosyncProgress, "KOReader"))
 
-            val progress =
-                grimmoryAppBookProgress(readProgress = 0.50f, koreaderProgress = GrimmoryKoreaderProgress(device = "Grimmory"))
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 50f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             val result = syncManager.pullBestProgress(testServer, testBook)
@@ -94,15 +93,14 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(KosyncProgressResult(kosyncProgress, "KOReader"))
 
-            val progress =
-                grimmoryAppBookProgress(readProgress = 0.80f, koreaderProgress = GrimmoryKoreaderProgress(device = "Browser"))
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 80f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             val result = syncManager.pullBestProgress(testServer, testBook)
 
             assertNotNull(result)
             assertEquals(0.80f, result!!.progress.percentage)
-            assertEquals("Browser", result.source)
+            assertEquals("Grimmory", result.source)
         }
 
         @Test
@@ -110,7 +108,7 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
 
-            val progress = grimmoryAppBookProgress(readProgress = null)
+            val progress = grimmoryAppBookProgress()
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             val result = syncManager.pullBestProgress(testServer, testBook)
@@ -122,7 +120,7 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.failure(Exception("timeout"))
 
-            val progress = grimmoryAppBookProgress(readProgress = 0.60f)
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 60f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             val result = syncManager.pullBestProgress(testServer, testBook)
@@ -135,7 +133,7 @@ class ProgressSyncManagerTest {
         fun `skips kosync when no fileHash`() = runTest {
             val bookNoHash = book(fileHash = null)
 
-            val progress = grimmoryAppBookProgress(readProgress = 0.50f)
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 50f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             syncManager.pullBestProgress(testServer, bookNoHash)
@@ -147,7 +145,7 @@ class ProgressSyncManagerTest {
         fun `skips kosync when blank kosync credentials`() = runTest {
             val serverNoCreds = server(kosyncUsername = "", kosyncPassword = "")
 
-            val progress = grimmoryAppBookProgress(readProgress = 0.50f)
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 50f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             syncManager.pullBestProgress(serverNoCreds, testBook)
@@ -199,7 +197,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 0.334152f,
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.334152f, device = "Ember"),
                 epubProgress = GrimmoryEpubProgress(cfi = "epubcfi(/6/2)", percentage = 34.4f)
             )
@@ -215,7 +212,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 34.4f,
                 // What Grimmory mirrors from Ember's own kosync push: same position, more digits.
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.34437f, device = "Ember"),
                 epubProgress = GrimmoryEpubProgress(cfi = REAL_CFI, percentage = 34.4f)
@@ -232,7 +228,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 34.4f,
                 epubProgress = GrimmoryEpubProgress(cfi = ProgressSyncManager.PLACEHOLDER_CFI, percentage = 34.4f)
             )
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
@@ -247,7 +242,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 0.5f,
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.5f, device = "KOReader"),
                 epubProgress = GrimmoryEpubProgress(cfi = REAL_CFI, percentage = 34.4f)
             )
@@ -264,7 +258,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(KosyncProgressResult(readingProgress(percentage = 0.34437f), "Ember"))
             val progress = grimmoryAppBookProgress(
-                readProgress = 34.4f,
                 epubProgress = GrimmoryEpubProgress(cfi = REAL_CFI, percentage = 34.4f)
             )
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
@@ -280,7 +273,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(KosyncProgressResult(readingProgress(percentage = 0.6f), "KOReader"))
             val progress = grimmoryAppBookProgress(
-                readProgress = 34.4f,
                 epubProgress = GrimmoryEpubProgress(cfi = REAL_CFI, percentage = 34.4f)
             )
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
@@ -295,7 +287,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(KosyncProgressResult(readingProgress(percentage = 0.039f), "Grimmory"))
             val progress = grimmoryAppBookProgress(
-                readProgress = 0.039f,
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.039f, device = "Grimmory")
             ).copy(pdfProgress = GrimmoryPdfProgress(page = 9, percentage = 3.9f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
@@ -310,7 +301,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 0.5f,
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.5f, device = "KOReader")
             ).copy(pdfProgress = GrimmoryPdfProgress(page = 9, percentage = 3.9f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
@@ -326,7 +316,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 0.21f,
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.21f, device = "Ember"),
                 epubProgress = GrimmoryEpubProgress(cfi = "epubcfi(/6/2)", percentage = 20f)
             )
@@ -342,7 +331,6 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
             val progress = grimmoryAppBookProgress(
-                readProgress = 0.21f,
                 koreaderProgress = GrimmoryKoreaderProgress(percentage = 0.21f, device = "Ember")
             ).copy(pdfProgress = GrimmoryPdfProgress(page = 80, percentage = 34.2f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
@@ -353,11 +341,11 @@ class ProgressSyncManagerTest {
         }
 
         @Test
-        fun `grimmory readProgress of 0 is treated as no progress`() = runTest {
+        fun `grimmory progress of 0 is treated as no progress`() = runTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
 
-            val progress = grimmoryAppBookProgress(readProgress = 0f)
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 0f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             val result = syncManager.pullBestProgress(testServer, testBook)
@@ -365,11 +353,11 @@ class ProgressSyncManagerTest {
         }
 
         @Test
-        fun `grimmory negative readProgress is treated as no progress`() = runTest {
+        fun `grimmory negative progress is treated as no progress`() = runTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)
 
-            val progress = grimmoryAppBookProgress(readProgress = -0.5f)
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = -50f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
 
             val result = syncManager.pullBestProgress(testServer, testBook)
@@ -795,7 +783,7 @@ class ProgressSyncManagerTest {
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(KosyncProgressResult(readingProgress(percentage = percentage), "KOReader"))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns
-                Result.success(grimmoryAppBookProgress(readProgress = null))
+                Result.success(grimmoryAppBookProgress())
         }
 
         @Test
@@ -884,7 +872,7 @@ class ProgressSyncManagerTest {
 
         @Test
         fun `pullBestProgress reports success when any source responds`() = runTest {
-            val progress = grimmoryAppBookProgress(readProgress = 0.50f)
+            val progress = grimmoryAppBookProgress(epubProgress = GrimmoryEpubProgress(percentage = 50f))
             coEvery { grimmoryClient.getAppBookProgress(any(), any(), any()) } returns Result.success(progress)
             coEvery { readingProgressRepository.pullKosyncProgress(any(), any(), any()) } returns
                 Result.success(null)

@@ -4,6 +4,7 @@ import android.content.Context
 import com.ember.reader.core.database.dao.BookDao
 import com.ember.reader.core.database.dao.ServerDao
 import com.ember.reader.core.database.entity.ServerEntity
+import com.ember.reader.core.grimmory.GrimmoryEndpointFallback
 import com.ember.reader.core.grimmory.GrimmoryAppClient
 import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
@@ -77,7 +78,7 @@ class ServerRepositoryTest {
     fun setUp() {
         repository = ServerRepository(
             context, serverDao, bookDao, bookOpener, opdsClient, kosyncClient,
-            grimmoryClient, grimmoryAppClient, grimmoryTokenManager, credentialEncryption,
+            grimmoryClient, grimmoryAppClient, grimmoryTokenManager, GrimmoryEndpointFallback(), credentialEncryption,
             syncStatusRepository
         )
     }

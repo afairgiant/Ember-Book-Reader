@@ -26,7 +26,8 @@ import javax.inject.Singleton
 @Singleton
 class GrimmoryClient @Inject constructor(
     private val httpClient: HttpClient,
-    private val tokenManager: GrimmoryTokenManager
+    private val tokenManager: GrimmoryTokenManager,
+    private val endpointFallback: GrimmoryEndpointFallback
 ) {
 
     suspend fun checkHealth(baseUrl: String): Boolean = runCatching {
@@ -58,48 +59,77 @@ class GrimmoryClient @Inject constructor(
             response.body<GrimmoryTokens>()
         }
 
+    /**
+     * Books the user is reading (not listening to), most recently read first: READING or
+     * RE_READING, not audiobooks, with a last-read time, as the deprecated
+     * `/app/books/continue-reading` chose them.
+     */
     suspend fun getContinueReading(
         baseUrl: String,
         serverId: Long,
         limit: Int = 10
-    ): Result<List<GrimmoryBookSummary>> = tokenManager.withAuth(baseUrl, serverId) { token ->
-        val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/books/continue-reading") {
+    ): Result<List<GrimmoryBookSummary>> = endpointFallback.run(
+        serverId = serverId,
+        feature = GrimmoryFeature.BROWSE_BOOKS,
+        modern = {
+            tokenManager.withAuth(baseUrl, serverId) { token ->
+                val query = GrimmoryBrowseQuery(
+                    size = limit,
+                    sort = "-lastReadTime",
+                    facets = listOf("read_status:READING", "read_status:RE_READING") +
+                        GRIMMORY_READABLE_FILE_TYPES.map { "file_type:$it" },
+                )
+                httpClient.getBrowseBooks(baseUrl, token, query).content
+                    .filter { it.lastReadTime != null }
+                    .map { it.toBookSummary() }
+            }
+        },
+        legacy = {
+            tokenManager.withAuth(baseUrl, serverId) { token ->
+                // legacy: Grimmory < 3.3.0
+                val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/books/continue-reading") {
+                    header("Authorization", "Bearer $token")
+                    parameter("limit", limit)
+                }
+                if (!response.status.isSuccess()) {
+                    throw GrimmoryHttpException(response.status.value, "Continue reading failed: ${response.status}")
+                }
+                response.body<List<GrimmoryBookSummary>>()
+            }
+        },
+    )
+
+    /** Grimmory's native book (`GET /api/v1/books/{id}`), description included. */
+    private suspend fun getNativeBook(
+        baseUrl: String,
+        serverId: Long,
+        grimmoryBookId: Long,
+        withDescription: Boolean
+    ): Result<GrimmoryFullBook> = tokenManager.withAuth(baseUrl, serverId) { token ->
+        val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/books/$grimmoryBookId") {
             header("Authorization", "Bearer $token")
-            parameter("limit", limit)
+            if (withDescription) parameter("withDescription", true)
         }
         if (!response.status.isSuccess()) {
-            throw GrimmoryHttpException(response.status.value, "Continue reading failed: ${response.status}")
+            throw GrimmoryHttpException(response.status.value, "Book detail failed: ${response.status}")
         }
-        response.body<List<GrimmoryBookSummary>>()
+        response.body<GrimmoryFullBook>()
     }
 
     suspend fun getBookDetail(
         baseUrl: String,
         serverId: Long,
         grimmoryBookId: Long
-    ): Result<GrimmoryBookDetail> = tokenManager.withAuth(baseUrl, serverId) { token ->
-        val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/books/$grimmoryBookId") {
-            header("Authorization", "Bearer $token")
-        }
-        if (!response.status.isSuccess()) {
-            throw GrimmoryHttpException(response.status.value, "Book detail failed: ${response.status}")
-        }
-        response.body<GrimmoryBookDetail>()
-    }
+    ): Result<GrimmoryBookDetail> =
+        getNativeBook(baseUrl, serverId, grimmoryBookId, withDescription = true).map { it.toBookDetail() }
 
+    /** The book's progress as Grimmory holds it, KOReader's on its 0–1 scale. */
     suspend fun getAppBookProgress(
         baseUrl: String,
         serverId: Long,
         grimmoryBookId: Long
-    ): Result<GrimmoryAppBookProgress> = tokenManager.withAuth(baseUrl, serverId) { token ->
-        val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/books/$grimmoryBookId/progress") {
-            header("Authorization", "Bearer $token")
-        }
-        if (!response.status.isSuccess()) {
-            throw GrimmoryHttpException(response.status.value, "Get app progress failed: ${response.status}")
-        }
-        response.body<GrimmoryAppBookProgress>()
-    }
+    ): Result<GrimmoryAppBookProgress> =
+        getNativeBook(baseUrl, serverId, grimmoryBookId, withDescription = false).map { it.toAppBookProgress() }
 
     suspend fun putAppBookProgress(
         baseUrl: String,
@@ -107,26 +137,30 @@ class GrimmoryClient @Inject constructor(
         grimmoryBookId: Long,
         request: GrimmoryUpdateProgressRequest
     ): Result<Unit> = tokenManager.withAuth(baseUrl, serverId) { token ->
-        val response = httpClient.put("${serverOrigin(baseUrl)}/api/v1/app/books/$grimmoryBookId/progress") {
+        val response = httpClient.post("${serverOrigin(baseUrl)}/api/v1/books/progress") {
             header("Authorization", "Bearer $token")
             contentType(ContentType.Application.Json)
-            setBody(request)
+            setBody(GrimmoryReadProgressRequest.of(grimmoryBookId, request))
         }
         if (!response.status.isSuccess()) {
-            throw GrimmoryHttpException(response.status.value, "Put app progress failed: ${response.status}")
+            throw GrimmoryHttpException(response.status.value, "Put progress failed: ${response.status}")
         }
     }
 
+    /**
+     * Sets the user's read status for one book. The server sets the finish date to now for
+     * READ and clears it for every other status.
+     */
     suspend fun updateReadStatus(
         baseUrl: String,
         serverId: Long,
         grimmoryBookId: Long,
         status: ReadStatus
     ): Result<Unit> = tokenManager.withAuth(baseUrl, serverId) { token ->
-        val response = httpClient.put("${serverOrigin(baseUrl)}/api/v1/app/books/$grimmoryBookId/status") {
+        val response = httpClient.post("${serverOrigin(baseUrl)}/api/v1/books/status") {
             header("Authorization", "Bearer $token")
             contentType(ContentType.Application.Json)
-            setBody(GrimmoryStatusRequest(status))
+            setBody(GrimmoryReadStatusUpdateRequest(bookIds = listOf(grimmoryBookId), status = status))
         }
         if (!response.status.isSuccess()) {
             throw GrimmoryHttpException(response.status.value, "Status update failed: ${response.status}")

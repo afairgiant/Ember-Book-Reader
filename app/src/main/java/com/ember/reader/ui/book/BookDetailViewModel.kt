@@ -10,6 +10,7 @@ import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryFullBook
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.grimmory.ReadStatus
+import com.ember.reader.core.grimmory.toBookDetail
 import com.ember.reader.core.hardcover.HardcoverBookDetail
 import com.ember.reader.core.hardcover.HardcoverClient
 import com.ember.reader.core.hardcover.HardcoverTokenManager
@@ -30,7 +31,6 @@ import com.ember.reader.ui.organize.OrganizeFilesViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -175,22 +175,18 @@ class BookDetailViewModel @Inject constructor(
         // Fetch full detail from Grimmory if available
         val grimmoryBookId = _book.value?.grimmoryBookId
         if (srv.isGrimmory && grimmoryTokenManager.isLoggedIn(srv.id) && grimmoryBookId != null) {
-            coroutineScope {
-                launch {
-                    grimmoryClient.getBookDetail(srv.url, srv.id, grimmoryBookId).onSuccess { detail ->
-                        _readStatus.value = detail.readStatus
-                        _grimmoryDetail.value = detail
-                        val seriesName = detail.seriesName ?: _book.value?.series
-                        if (seriesName != null) {
-                            loadSeriesBooks(srv, seriesName)
-                        }
+            // One request feeds both: the detail card and Organize Files' full record.
+            grimmoryAppClient.getBookDetailFull(srv.url, srv.id, grimmoryBookId, withDescription = true)
+                .onSuccess { fullBook ->
+                    val detail = fullBook.toBookDetail()
+                    _grimmoryFullBook.value = fullBook
+                    _readStatus.value = detail.readStatus
+                    _grimmoryDetail.value = detail
+                    val seriesName = detail.seriesName ?: _book.value?.series
+                    if (seriesName != null) {
+                        loadSeriesBooks(srv, seriesName)
                     }
                 }
-                launch {
-                    grimmoryAppClient.getBookDetailFull(srv.url, srv.id, grimmoryBookId)
-                        .onSuccess { fullBook -> _grimmoryFullBook.value = fullBook }
-                }
-            }
         }
     }
 

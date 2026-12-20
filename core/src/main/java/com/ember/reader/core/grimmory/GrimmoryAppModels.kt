@@ -59,8 +59,11 @@ data class GrimmoryAppMagicShelf(
     val name: String,
     val icon: String? = null,
     val iconType: String? = null,
-    val publicShelf: Boolean = false
-)
+    /** `isPublic` on `GET /api/magic-shelves`, where it may be null. */
+    val isPublic: Boolean? = null
+) {
+    val publicShelf: Boolean get() = isPublic == true
+}
 
 @Serializable
 data class GrimmoryAppSeries(
@@ -110,18 +113,8 @@ data class GrimmoryLanguageItem(
     val count: Int = 0
 )
 
-/** A book with entries in the user's notebook, from `GET /api/v1/app/notebook/books`. */
-@Serializable
-data class GrimmoryNotebookBook(
-    val bookId: Long,
-    val bookTitle: String = "",
-    val noteCount: Int = 0,
-    val authors: List<String> = emptyList(),
-    val coverUpdatedOn: String? = null
-)
-
 /**
- * One notebook entry, from `GET /api/v1/app/notebook/books/{bookId}/entries`.
+ * One notebook entry, from `GET /api/v1/notebook/export` (every entry, newest first).
  *
  * [type] is `HIGHLIGHT` (an annotation; [text] is the highlighted text and [note] its
  * note), `NOTE` (a book note; [text] is the text it was made on, [note] the note) or
@@ -133,6 +126,7 @@ data class GrimmoryNotebookEntry(
     val id: Long,
     val type: String,
     val bookId: Long? = null,
+    val bookTitle: String? = null,
     val text: String? = null,
     val note: String? = null,
     val color: String? = null,

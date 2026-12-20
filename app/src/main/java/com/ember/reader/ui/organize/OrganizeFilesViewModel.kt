@@ -201,7 +201,7 @@ class OrganizeFilesViewModel(
 
             BookMovePreview(
                 bookId = book.id,
-                title = book.title,
+                title = book.displayTitle,
                 currentPath = currentFullPath.ifBlank { "(no file)" },
                 newPath = newFullPath.ifBlank { "(no file)" },
                 isNoChange = isNoChange

@@ -56,7 +56,7 @@ class GrimmoryAppClientOrganizeTest {
             val block = thirdArg<suspend (String) -> Any>()
             runCatching { block("test-token") }
         }
-        return GrimmoryAppClient(http, tokenManager) to captured
+        return GrimmoryAppClient(http, tokenManager, GrimmoryEndpointFallback()) to captured
     }
 
     @Test

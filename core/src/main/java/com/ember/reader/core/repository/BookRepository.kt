@@ -294,9 +294,8 @@ class BookRepository @Inject constructor(
      * This is the single code path behind both [refreshFromGrimmory] and the library paging
      * mediator — any tweak to the upsert contract should happen here.
      *
-     * [GrimmoryRequest.recentlyAdded] routes to the dedicated `/books/recently-added` endpoint,
-     * which applies a 30-day window filter that `/books?sort=addedOn` doesn't — the two can't be
-     * reconciled from the client side. That endpoint is non-paginated; we return a single-page
+     * [GrimmoryRequest.recentlyAdded] routes to [GrimmoryAppClient.getRecentlyAdded], which keeps
+     * only books added in the last 30 days. It is not paginated; we return a single-page
      * result (`nextPagePath=null`) so the mediator stops APPENDing after one REFRESH.
      */
     suspend fun upsertGrimmoryPage(
@@ -385,7 +384,8 @@ class BookRepository @Inject constructor(
         val seenOpdsIds = mutableSetOf<String>()
         val origin = serverOrigin(server.url)
         var page = 0
-        val pageSize = 200
+        // Grimmory clamps larger pages to 100 anyway; paging stops on hasNext, not on a short page.
+        val pageSize = 100
 
         while (true) {
             val appPage = grimmoryAppClient.getBooks(

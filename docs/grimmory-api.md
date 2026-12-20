@@ -1,7 +1,13 @@
 # Grimmory API Reference
 
-Reverse-engineered from Grimmory source (Spring Boot / Java 25) at tag **v3.0.0**, with the parts Ember depends on re-checked against **v3.5.0**.
+Reverse-engineered from Grimmory source (Spring Boot / Java 25) at tag **v3.0.0**, with the parts Ember depends on re-checked against **v3.5.0** and **v3.6.0**.
 Base URL: `http(s)://<server>:<port>` (default port 6060).
+
+> **v3.6.0 changes that affect Ember** (full mapping and plan: `docs/grimmory-3.6-migration/`):
+> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` and `app/filter-options` (no full replacement yet), and on servers before 3.3.0 the book lists (fallback on a 404).
+> - Access tokens carry `scope: "api"` and refresh tokens are looked up by JWT ID, with no migration: every session from before the upgrade is rejected once.
+> - `PATCH /api/koreader/users/me/sync-progress-with-grimmory` / `-booklore` are gone: a kosync push always updates the native EPUB progress (xpointer → CFI; a Readium locator fails that conversion harmlessly).
+> - `FileMoveRequest` drops `bookIds` (Ember still sends it for older servers; unknown fields are ignored).
 
 > **v3.5.0 changes that affect Ember** (sections not listed here were not re-audited and still describe v3.0.0):
 > - Login and refresh return `isDefaultPassword` as a JSON boolean and add `expires` (seconds). Access tokens last 2 hours.
@@ -33,7 +39,8 @@ Base URL: `http(s)://<server>:<port>` (default port 6060).
 
 1. [Authentication](#authentication)
 2. [Users](#users)
-3. [Mobile App API](#mobile-app-api-apiv1app) (recommended for Ember)
+3. [Browsing Books](#browsing-books-apiv1bookspage) (what Ember uses for book lists)
+   - [Mobile App API](#mobile-app-api-apiv1app) (deprecated in v3.6.0)
 4. [Books & Downloads](#books--downloads)
 5. [Reading Progress](#reading-progress)
 6. [Annotations](#annotations)
@@ -197,7 +204,56 @@ PUT    /api/v1/users/{id}/settings              # self only
 
 ---
 
+## Browsing Books (`/api/v1/books/page`)
+
+The native, paged book list (v3.3.0+). Grimmory's web UI uses it; Ember uses it in place of the deprecated app lists.
+
+```
+GET /api/v1/books/page?page=0&size=50&sort=-addedOn&facet_logic=or&facet=library:2&facet=read_status:READING&query=…
+```
+
+Browse mode is on when any of `sort`, `facet`, `facet_logic`, `query`, `cursor` or `collapse_series` (3.6) is present; Ember always sends `facet_logic=or`. Without any, the endpoint pages the legacy way and ignores filters.
+
+| Param | Notes |
+|---|---|
+| `page`, `size` | Zero-based page; `size` is clamped to 100 (`max-page-size`, 3.0–3.6). `cursor` is optional. |
+| `sort` | Comma-separated keys, `-` for descending: `title`, `addedOn`, `lastReadTime`, `seriesName`, `seriesNumber`, `readStatus`, `personalRating`, `authorName`, … The server appends an `id` tie-breaker, so paging is stable. |
+| `facet` | Repeatable `key:value`: `library:{id}`, `shelf:{id}`, `shelf:magic:{id}`, `series:{name}`, `author:{name}` (matched lower-cased), `language:{code}`, `file_type:{EPUB…}`, `read_status:{ReadStatus}`, `personal_rating:{1-10}`. Different keys are ANDed. **Spring splits a lone value on commas**: Ember sends a lone comma-containing facet twice. |
+| `facet_logic` | How values of one key combine. 3.3 defaults to AND, 3.6 to OR (with `+`/`-` prefixes to require/exclude). Ember always sends `or` and no prefixes, which reads the same on both. Hidden in 3.6's API docs but honoured. |
+| `query` | Free text: title, series, author, genre, tag, ISBN, ASIN. |
+
+Response `200 BrowsePage<Book>`:
+```json
+{
+  "content": [ { "id": 3, "title": "Dracula", "metadata": { "authors": ["Bram Stoker"], "seriesName": "Gothic Classics", "coverUpdatedOn": "…" }, "primaryFile": { "id": 3, "bookType": "EPUB", "fileSizeKb": 512 }, "readStatus": "READING", "epubProgress": { "cfi": "…", "percentage": 13.1 }, "koreaderProgress": { "percentage": 13.1 } } ],
+  "page": { "number": 0, "size": 50, "totalElements": 7, "totalPages": 1, "cursor": "…" },
+  "links": [ { "rel": "self", "href": "…" } ]
+}
+```
+
+There is no `hasNext`: it is `page.number + 1 < page.totalPages`. Each link's `rel` is a string or an array. Items are the full native [`Book`](#get-book-full); note that its `koreaderProgress` is `{percentage}` only, on a **0–100** scale (the KOReader 0–1 value × 100), with no device. Ember converts it back to 0–1.
+
+How Ember maps the deprecated app endpoints:
+
+| Deprecated | Native | Since |
+|---|---|---|
+| `GET app/books` | `books/page` with facets | 3.3.0 (older: app endpoint on a 404) |
+| `GET app/books/search?q` | `books/page?query=q&sort=title` | 3.3.0 |
+| `GET app/books/continue-reading` | `books/page?sort=-lastReadTime&facet=read_status:READING&facet=read_status:RE_READING&facet=file_type:<each but AUDIOBOOK>`, rows without `lastReadTime` dropped | 3.3.0 |
+| `GET app/books/recently-added` | `books/page?sort=-addedOn`, kept to the last 30 days | 3.3.0 |
+| `GET app/shelves/magic/{id}/books` | `books/page?facet=shelf:magic:{id}` | 3.3.0 |
+| `GET app/series/{name}/books` | `books/page?facet=series:{name}&sort=seriesNumber,title` | 3.3.0 |
+| `GET app/books/{id}`, `GET app/books/{id}/progress` | `GET books/{id}` (`?withDescription=true` for the description) | 3.0.0 |
+| `PUT app/books/{id}/progress` | `POST books/progress` with `bookId` in the body | 3.0.0 |
+| `PUT app/books/{id}/status` | `POST books/status` `{bookIds:[id], status}`; sets `dateFinished` for READ and clears it otherwise | 3.0.0 |
+| `GET app/shelves` | `GET shelves` | 3.0.0 |
+| `GET app/shelves/magic` | `GET /api/magic-shelves` (no `/v1`; `isPublic`, not `publicShelf`) | 3.0.0 |
+| `GET app/authors` | `GET authors` (full list; `authors/page` is 3.6-only) | 3.0.0 |
+| `GET app/notebook/books` + `…/entries` | `GET notebook/export` (every entry, newest first) | 3.0.0 |
+
 ## Mobile App API (`/api/v1/app/`)
+
+> **Deprecated in v3.6.0, for removal.** Ember only calls `app/series` and `app/filter-options` here, plus the book lists on servers before 3.3.0. See [Browsing Books](#browsing-books-apiv1bookspage).
 
 Lightweight endpoints for mobile clients. All require JWT auth.
 

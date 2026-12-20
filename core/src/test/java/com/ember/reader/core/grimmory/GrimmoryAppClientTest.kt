@@ -52,7 +52,7 @@ class GrimmoryAppClientTest {
             expectSuccess = false
         }
         val tokenManager = GrimmoryTokenManager(credentialEncryption, httpClient)
-        return GrimmoryAppClient(httpClient, tokenManager)
+        return GrimmoryAppClient(httpClient, tokenManager, GrimmoryEndpointFallback())
     }
 
     private fun io.ktor.client.engine.mock.MockRequestHandleScope.jsonResponse(
@@ -64,19 +64,39 @@ class GrimmoryAppClientTest {
         headers = headersOf(HttpHeaders.ContentType, "application/json")
     )
 
-    private val emptyPageJson = """{"content":[],"totalElements":0,"totalPages":0,"number":0}"""
+    /** An empty `GET /api/v1/books/page` response. */
+    private val emptyBrowseJson =
+        """{"content":[],"page":{"number":0,"size":50,"totalElements":0,"totalPages":0},"links":[]}"""
+
+    /** An empty page of the deprecated app endpoints. */
+    private val emptyAppPageJson = """{"content":[],"totalElements":0,"totalPages":0,"page":0}"""
+
+    /** One native `Book` as `/api/v1/books/page` and `/api/v1/books/{id}` return it (v3.6.0). */
+    private fun nativeBookJson(id: Long, title: String, addedOn: String = "2026-12-01T10:00:00Z") = """
+        {"id":$id,"libraryId":1,"libraryName":"My Library",
+         "addedOn":"$addedOn","lastReadTime":"2026-12-10T09:00:00Z","readStatus":"READING",
+         "personalRating":8,"isPhysical":false,
+         "primaryFile":{"id":${id * 10},"bookId":$id,"fileName":"$title.epub","bookType":"EPUB","fileSizeKb":512},
+         "alternativeFormats":[{"id":${id * 10 + 1},"bookId":$id,"fileName":"$title.pdf","bookType":"PDF"}],
+         "metadata":{"title":"$title","authors":["Bram Stoker"],"seriesName":"Gothic Classics","seriesNumber":1.0,
+           "pageCount":418,"publishedDate":"1897-05-26","coverUpdatedOn":"2026-11-01T08:00:00Z",
+           "language":"en","description":"A count.","categories":["Horror"]},
+         "epubProgress":{"cfi":"epubcfi(/6/16!/4/2/78/1:210)","percentage":13.1},
+         "koreaderProgress":{"percentage":42.5},
+         "shelves":[{"id":2,"name":"Kobo","publicShelf":false,"bookCount":6}]}
+    """.trimIndent()
+
+    private fun browseJson(vararg books: String, number: Int = 0, totalPages: Int = 1) =
+        """{"content":[${books.joinToString(",")}],"page":{"number":$number,"size":50,""" +
+            """"totalElements":${books.size},"totalPages":$totalPages},"links":[{"rel":"self","href":"x"}]}"""
 
     @Nested
     inner class GetBooks {
 
         @Test
-        fun `sends all non-null query parameters`() = runTest {
-            var capturedUrl: String? = null
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
-                jsonResponse(emptyPageJson)
-            }
-            val client = createClient(engine)
+        fun `asks the paged books endpoint with filters as facets`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
 
             client.getBooks(
                 baseUrl, serverId,
@@ -84,47 +104,111 @@ class GrimmoryAppClientTest {
                 libraryId = 5L, shelfId = 3L, status = "READING",
                 search = "test", fileType = "EPUB",
                 minRating = 3, maxRating = 5,
-                authors = "Author A", language = "en"
+                authors = "Author A, Author B", language = "en"
             )
 
-            val url = capturedUrl!!
-            assertTrue(url.contains("page=2"))
-            assertTrue(url.contains("size=25"))
-            assertTrue(url.contains("sort=title"))
-            assertTrue(url.contains("dir=asc"))
-            assertTrue(url.contains("libraryId=5"))
-            assertTrue(url.contains("shelfId=3"))
-            assertTrue(url.contains("status=READING"))
-            assertTrue(url.contains("search=test"))
-            assertTrue(url.contains("fileType=EPUB"))
-            assertTrue(url.contains("minRating=3"))
-            assertTrue(url.contains("maxRating=5"))
-            assertTrue(url.contains("authors=Author"))
-            assertTrue(url.contains("language=en"))
+            val url = request!!.url
+            assertEquals("/api/v1/books/page", url.encodedPath)
+            assertEquals("2", url.parameters["page"])
+            assertEquals("25", url.parameters["size"])
+            assertEquals("title", url.parameters["sort"])
+            assertEquals("or", url.parameters["facet_logic"])
+            assertEquals("test", url.parameters["query"])
+            assertEquals(
+                listOf(
+                    "library:5", "shelf:3", "read_status:READING", "file_type:EPUB",
+                    "personal_rating:3", "personal_rating:4", "personal_rating:5",
+                    "author:author a", "author:author b", "language:en",
+                ),
+                url.parameters.getAll("facet"),
+            )
         }
 
         @Test
-        fun `omits null optional parameters`() = runTest {
-            var capturedUrl: String? = null
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
-                jsonResponse(emptyPageJson)
-            }
-            val client = createClient(engine)
+        fun `with no filters still turns browse mode on, newest first`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
 
             client.getBooks(baseUrl, serverId)
 
-            val url = capturedUrl!!
-            // Required defaults present
-            assertTrue(url.contains("page=0"))
-            assertTrue(url.contains("size=50"))
-            // Optional params absent
-            assertTrue(!url.contains("libraryId"))
-            assertTrue(!url.contains("shelfId"))
-            assertTrue(!url.contains("status="))
-            assertTrue(!url.contains("search="))
-            assertTrue(!url.contains("fileType"))
-            assertTrue(!url.contains("minRating"))
+            val url = request!!.url
+            assertEquals("-addedOn", url.parameters["sort"])
+            assertEquals("or", url.parameters["facet_logic"])
+            assertEquals(null, url.parameters.getAll("facet"))
+            assertEquals(null, url.parameters["query"])
+        }
+
+        @Test
+        fun `a maximum rating of 0 keeps only unrated books, with no rating facet`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val rated = nativeBookJson(3, "Rated")
+            val unrated = nativeBookJson(4, "Unrated").replace(""""personalRating":8,""", "")
+            val client = createClient(MockEngine { request = it; jsonResponse(browseJson(rated, unrated)) })
+
+            val page = client.getBooks(baseUrl, serverId, maxRating = 0).getOrThrow()
+
+            assertEquals(null, request!!.url.parameters.getAll("facet"))
+            assertEquals(listOf(4L), page.content.map { it.id })
+        }
+
+        @Test
+        fun `caps the page size at the server's maximum`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
+
+            client.getBooks(baseUrl, serverId, size = 200)
+
+            assertEquals("100", request!!.url.parameters["size"])
+        }
+
+        @Test
+        fun `converts native books and works out whether there is a next page`() = runTest {
+            val client = createClient(
+                MockEngine { jsonResponse(browseJson(nativeBookJson(3, "Dracula"), number = 0, totalPages = 2)) }
+            )
+
+            val page = client.getBooks(baseUrl, serverId).getOrThrow()
+
+            assertTrue(page.hasNext)
+            assertEquals(1L, page.totalElements)
+            val book = page.content.single()
+            assertEquals(3L, book.id)
+            assertEquals("Dracula", book.title)
+            assertEquals(listOf("Bram Stoker"), book.authors)
+            assertEquals("EPUB", book.primaryFileType)
+            assertEquals(512L, book.fileSizeKb)
+            assertEquals("Gothic Classics", book.seriesName)
+            assertEquals(1.0f, book.seriesNumber)
+            assertEquals(418, book.pageCount)
+            assertEquals("2026-11-01T08:00:00Z", book.coverUpdatedOn)
+            assertEquals(ReadStatus.READING, book.readStatus)
+        }
+
+        @Test
+        fun `falls back to the app endpoint on a server without the paged one`() = runTest {
+            val paths = mutableListOf<String>()
+            val client = createClient(
+                MockEngine { request ->
+                    paths += request.url.encodedPath
+                    if (request.url.encodedPath == "/api/v1/books/page") {
+                        jsonResponse("{}", HttpStatusCode.NotFound)
+                    } else {
+                        jsonResponse(emptyAppPageJson)
+                    }
+                }
+            )
+
+            assertTrue(client.getBooks(baseUrl, serverId, libraryId = 5L).isSuccess)
+            assertTrue(client.getBooks(baseUrl, serverId, libraryId = 5L).isSuccess)
+
+            assertEquals(listOf("/api/v1/books/page", "/api/v1/app/books", "/api/v1/app/books"), paths)
+        }
+
+        @Test
+        fun `sorts series by name then number`() {
+            assertEquals("seriesName,seriesNumber", grimmoryBrowseSort("series", "asc"))
+            assertEquals("-seriesName,-seriesNumber", grimmoryBrowseSort("series", "desc"))
+            assertEquals("-addedOn", grimmoryBrowseSort("addedOn", "desc"))
         }
     }
 
@@ -132,19 +216,193 @@ class GrimmoryAppClientTest {
     inner class Search {
 
         @Test
-        fun `searchBooks sends q parameter`() = runTest {
-            var capturedUrl: String? = null
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
-                jsonResponse(emptyPageJson)
-            }
-            val client = createClient(engine)
+        fun `searchBooks sends the text as the browse query`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
 
             client.searchBooks(baseUrl, serverId, query = "Dune")
 
-            val url = capturedUrl!!
-            assertTrue(url.contains("/app/books/search"))
-            assertTrue(url.contains("q=Dune"))
+            assertEquals("/api/v1/books/page", request!!.url.encodedPath)
+            assertEquals("Dune", request!!.url.parameters["query"])
+        }
+    }
+
+    @Nested
+    inner class SeriesBooks {
+
+        @Test
+        fun `getSeriesBooks filters by the series facet in series order`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
+
+            client.getSeriesBooks(baseUrl, serverId, "The Lord of the Rings")
+
+            assertEquals(listOf("series:The Lord of the Rings"), request!!.url.parameters.getAll("facet"))
+            assertEquals("seriesNumber,title", request!!.url.parameters["sort"])
+        }
+
+        @Test
+        fun `a lone facet with a comma is sent twice so Spring does not split it`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
+
+            client.getSeriesBooks(baseUrl, serverId, "Sword, Sorcery")
+
+            assertEquals(listOf("series:Sword, Sorcery", "series:Sword, Sorcery"), request!!.url.parameters.getAll("facet"))
+        }
+
+        @Test
+        fun `the legacy path keeps percent-20 encoding of the series name`() = runTest {
+            val paths = mutableListOf<String>()
+            val client = createClient(
+                MockEngine { request ->
+                    paths += request.url.encodedPath
+                    if (request.url.encodedPath == "/api/v1/books/page") {
+                        jsonResponse("{}", HttpStatusCode.NotFound)
+                    } else {
+                        jsonResponse(emptyAppPageJson)
+                    }
+                }
+            )
+
+            client.getSeriesBooks(baseUrl, serverId, "The Lord of the Rings")
+
+            assertTrue(paths.last().contains("The%20Lord%20of%20the%20Rings"))
+        }
+    }
+
+    @Nested
+    inner class Shelves {
+
+        @Test
+        fun `getShelves reads the shelves endpoint`() = runTest {
+            var path: String? = null
+            val client = createClient(
+                MockEngine { request ->
+                    path = request.url.encodedPath
+                    jsonResponse("""[{"id":2,"name":"Kobo","icon":"pi-tablet","iconType":"PRIME_NG","userId":1,"publicShelf":true,"bookCount":6}]""")
+                }
+            )
+
+            val shelf = client.getShelves(baseUrl, serverId).getOrThrow().single()
+
+            assertEquals("/api/v1/shelves", path)
+            assertEquals(6, shelf.bookCount)
+            assertTrue(shelf.publicShelf)
+        }
+
+        @Test
+        fun `getMagicShelves reads isPublic from the magic shelves endpoint`() = runTest {
+            var path: String? = null
+            val client = createClient(
+                MockEngine { request ->
+                    path = request.url.encodedPath
+                    jsonResponse(
+                        """[{"id":5,"name":"Unread","icon":"pi-star","iconType":"PRIME_NG","filterJson":"{}","isPublic":true},
+                           {"id":6,"name":"Mine","filterJson":"{}","isPublic":null}]"""
+                    )
+                }
+            )
+
+            val shelves = client.getMagicShelves(baseUrl, serverId).getOrThrow()
+
+            assertEquals("/api/magic-shelves", path)
+            assertEquals(listOf(true, false), shelves.map { it.publicShelf })
+        }
+
+        @Test
+        fun `getMagicShelfBooks filters by the magic shelf facet`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(emptyBrowseJson) })
+
+            client.getMagicShelfBooks(baseUrl, serverId, magicShelfId = 5L)
+
+            assertEquals(listOf("shelf:magic:5"), request!!.url.parameters.getAll("facet"))
+        }
+    }
+
+    @Nested
+    inner class Authors {
+
+        private val authorsJson = """[
+            {"id":1,"name":"Mary Shelley","bookCount":1,"hasPhoto":false},
+            {"id":2,"name":"bram Stoker","bookCount":2,"hasPhoto":true},
+            {"id":3,"name":"Arthur Conan Doyle","bookCount":1,"hasPhoto":false}
+        ]"""
+
+        @Test
+        fun `pages through the full author list by name`() = runTest {
+            var path: String? = null
+            val client = createClient(MockEngine { request -> path = request.url.encodedPath; jsonResponse(authorsJson) })
+
+            val first = client.getAuthors(baseUrl, serverId, page = 0, size = 2).getOrThrow()
+            val second = client.getAuthors(baseUrl, serverId, page = 1, size = 2).getOrThrow()
+
+            assertEquals("/api/v1/authors", path)
+            assertEquals(listOf("Arthur Conan Doyle", "bram Stoker"), first.content.map { it.name })
+            assertTrue(first.hasNext)
+            assertEquals(listOf("Mary Shelley"), second.content.map { it.name })
+            assertTrue(!second.hasNext)
+            assertEquals(3L, second.totalElements)
+        }
+
+        @Test
+        fun `filters by search text, ignoring case`() = runTest {
+            val client = createClient(MockEngine { jsonResponse(authorsJson) })
+
+            val page = client.getAuthors(baseUrl, serverId, search = "STOKER").getOrThrow()
+
+            assertEquals(listOf(2L), page.content.map { it.id })
+        }
+    }
+
+    @Nested
+    inner class RecentlyAdded {
+
+        @Test
+        fun `asks for the newest books and keeps those of the last 30 days`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val recent = java.time.Instant.now().minus(java.time.Duration.ofDays(2)).toString()
+            val old = java.time.Instant.now().minus(java.time.Duration.ofDays(40)).toString()
+            val client = createClient(
+                MockEngine {
+                    request = it
+                    jsonResponse(browseJson(nativeBookJson(3, "New", addedOn = recent), nativeBookJson(4, "Old", addedOn = old)))
+                }
+            )
+
+            val books = client.getRecentlyAdded(baseUrl, serverId, limit = 10).getOrThrow()
+
+            assertEquals("-addedOn", request!!.url.parameters["sort"])
+            assertEquals("10", request!!.url.parameters["size"])
+            assertEquals(listOf(3L), books.map { it.id })
+            assertEquals("EPUB", books.single().primaryFileType)
+        }
+    }
+
+    @Nested
+    inner class Notebook {
+
+        @Test
+        fun `reads every entry from the export endpoint`() = runTest {
+            var path: String? = null
+            val client = createClient(
+                MockEngine { request ->
+                    path = request.url.encodedPath
+                    jsonResponse(
+                        """[{"id":7,"type":"HIGHLIGHT","bookId":2,"bookTitle":"Pride and Prejudice","text":"single man",
+                            "note":null,"color":"#FFC107","style":"highlight","chapterTitle":"Chapter 1",
+                            "primaryBookType":"EPUB","createdAt":"2026-11-04T10:00:00","updatedAt":"2026-11-04T10:00:00"}]"""
+                    )
+                }
+            )
+
+            val entry = client.getNotebookEntries(baseUrl, serverId).getOrThrow().single()
+
+            assertEquals("/api/v1/notebook/export", path)
+            assertEquals(2L, entry.bookId)
+            assertEquals("Pride and Prejudice", entry.bookTitle)
+            assertEquals("single man", entry.text)
         }
     }
 
@@ -280,22 +538,4 @@ class GrimmoryAppClientTest {
         }
     }
 
-    @Nested
-    inner class SeriesBooks {
-
-        @Test
-        fun `getSeriesBooks URL-encodes series name with percent-20`() = runTest {
-            var capturedUrl: String? = null
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.encodedPath
-                jsonResponse(emptyPageJson)
-            }
-            val client = createClient(engine)
-
-            client.getSeriesBooks(baseUrl, serverId, "The Lord of the Rings")
-
-            // Should use %20 not + for spaces in path segments
-            assertTrue(capturedUrl!!.contains("The%20Lord%20of%20the%20Rings"))
-        }
-    }
 }
