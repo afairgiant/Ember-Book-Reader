@@ -345,7 +345,8 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                         publication = state.publication
                     ).createFragmentFactory(
                         listener = linkListener,
-                        initialLocator = state.initialLocator,
+                        // After a rotation, carry on from the page being read.
+                        initialLocator = viewModel.currentLocator.value ?: state.initialLocator,
                         // Seed with the real, DataStore-backed prefs captured at
                         // load-time so Readium doesn't render with defaults and
                         // then reflow (which emits a shifted locator).
