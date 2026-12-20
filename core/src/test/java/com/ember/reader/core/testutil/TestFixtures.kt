@@ -169,7 +169,6 @@ object TestFixtures {
     fun grimmoryBookDetail(
         id: Long = 101L,
         title: String = "Test Book",
-        readProgress: Float? = null,
         files: List<GrimmoryAppBookFile>? = listOf(
             GrimmoryAppBookFile(id = 1L, fileName = "test.epub", bookType = "EPUB", isPrimary = true)
         ),
@@ -177,17 +176,14 @@ object TestFixtures {
     ) = GrimmoryBookDetail(
         id = id,
         title = title,
-        readProgress = readProgress,
         files = files,
         koreaderProgress = koreaderProgress
     )
 
     fun grimmoryAppBookProgress(
-        readProgress: Float? = null,
         koreaderProgress: GrimmoryKoreaderProgress? = null,
         epubProgress: GrimmoryEpubProgress? = null
     ) = GrimmoryAppBookProgress(
-        readProgress = readProgress,
         epubProgress = epubProgress,
         koreaderProgress = koreaderProgress
     )

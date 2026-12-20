@@ -52,7 +52,7 @@ class GrimmoryClientTest {
             expectSuccess = false
         }
         val tokenManager = GrimmoryTokenManager(credentialEncryption, httpClient)
-        return GrimmoryClient(httpClient, tokenManager)
+        return GrimmoryClient(httpClient, tokenManager, GrimmoryEndpointFallback())
     }
 
     private fun io.ktor.client.engine.mock.MockRequestHandleScope.jsonResponse(
@@ -62,6 +62,13 @@ class GrimmoryClientTest {
         content = ByteReadChannel(content),
         status = status,
         headers = headersOf(HttpHeaders.ContentType, "application/json")
+    )
+
+    /** What Grimmory sends for a path it doesn't map, `/api/...` included: its web page. */
+    private fun io.ktor.client.engine.mock.MockRequestHandleScope.webPageResponse() = respond(
+        content = ByteReadChannel("<!doctype html><html><body>Grimmory</body></html>"),
+        status = HttpStatusCode.OK,
+        headers = headersOf(HttpHeaders.ContentType, "text/html;charset=UTF-8")
     )
 
     @Nested
@@ -177,55 +184,110 @@ class GrimmoryClientTest {
         }
     }
 
+    /** A native `Book` (v3.6.0 `GET /api/v1/books/{id}`), with an EPUB and a PDF file. */
+    private val nativeBookJson = """
+        {"id":101,"libraryId":1,"libraryName":"My Library","readStatus":"READING",
+         "lastReadTime":"2026-04-22T10:00:00Z","addedOn":"2026-04-01T10:00:00Z",
+         "metadata":{"title":"My Book","authors":["Author A"],"description":"About it.","seriesName":"S","seriesNumber":2.0,
+           "categories":["Fantasy"],"goodreadsRating":4.1},
+         "primaryFile":{"id":1,"bookId":101,"fileName":"book.epub","bookType":"EPUB","fileSizeKb":900},
+         "alternativeFormats":[{"id":7,"bookId":101,"fileName":"book.pdf","bookType":"PDF"}],
+         "epubProgress":{"cfi":"epubcfi(/6/4)","href":"ch1.xhtml","percentage":42.0},
+         "pdfProgress":{"page":12,"percentage":40.0},
+         "koreaderProgress":{"percentage":42.5},
+         "shelves":[{"id":2,"name":"Kobo"}]}
+    """.trimIndent()
+
     @Nested
     inner class Books {
 
         @Test
-        fun `getBookDetail sends correct URL and includes Bearer token`() = runTest {
-            var capturedUrl: String? = null
-            var capturedAuth: String? = null
-            val responseJson = """
-                {"id":101,"title":"My Book","readProgress":0.5,"authors":["Author A"],
-                 "files":[{"id":7,"bookId":101,"fileName":"book.pdf","bookType":"PDF","book":true,"primary":false},
-                          {"id":1,"bookId":101,"fileName":"book.epub","bookType":"EPUB","book":true,"primary":true}]}
-            """.trimIndent()
+        fun `getBookDetail reads the native book with its description`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(nativeBookJson) })
 
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
-                capturedAuth = request.headers["Authorization"]
-                jsonResponse(responseJson)
-            }
-            val client = createClient(engine)
+            val detail = client.getBookDetail(baseUrl, serverId, 101L).getOrThrow()
 
-            val result = client.getBookDetail(baseUrl, serverId, 101L)
-
-            assertTrue(result.isSuccess)
-            val detail = result.getOrNull()!!
+            assertEquals("/api/v1/books/101", request!!.url.encodedPath)
+            assertEquals("true", request!!.url.parameters["withDescription"])
+            assertEquals("Bearer test-token", request!!.headers["Authorization"])
             assertEquals(101L, detail.id)
             assertEquals("My Book", detail.title)
-            assertEquals(0.5f, detail.readProgress)
+            assertEquals("About it.", detail.description)
             assertEquals(listOf("Author A"), detail.authors)
+            assertEquals(setOf("Fantasy"), detail.categories)
+            assertEquals("S", detail.seriesName)
+            assertEquals(ReadStatus.READING, detail.readStatus)
+            assertEquals("My Library", detail.libraryName)
+            assertEquals(listOf("Kobo"), detail.shelves!!.map { it.name })
             assertEquals(2, detail.files!!.size)
             assertEquals(1L, detail.primaryFileId)
-
-            assertTrue(capturedUrl!!.contains("/api/v1/app/books/101"))
-            assertEquals("Bearer test-token", capturedAuth)
+            assertEquals("EPUB", detail.primaryFileBookType)
+            assertEquals(listOf("EPUB", "PDF"), detail.fileTypes)
         }
 
         @Test
-        fun `getContinueReading sends limit parameter`() = runTest {
-            var capturedUrl: String? = null
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
-                jsonResponse("""[{"id":1,"title":"Book 1","authors":[]}]""")
-            }
-            val client = createClient(engine)
+        fun `getContinueReading asks for books being read, not listened to, most recent first`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val noLastRead = nativeBookJson.replace(""""id":101""", """"id":102""").replace(""""lastReadTime":"2026-04-22T10:00:00Z",""", "")
+            val client = createClient(
+                MockEngine {
+                    request = it
+                    jsonResponse(
+                        """{"content":[$nativeBookJson,$noLastRead],""" +
+                            """"page":{"number":0,"size":5,"totalElements":2,"totalPages":1},"links":[]}"""
+                    )
+                }
+            )
 
-            val result = client.getContinueReading(baseUrl, serverId, limit = 5)
+            val books = client.getContinueReading(baseUrl, serverId, limit = 5).getOrThrow()
+
+            val url = request!!.url
+            assertEquals("/api/v1/books/page", url.encodedPath)
+            assertEquals("-lastReadTime", url.parameters["sort"])
+            assertEquals("5", url.parameters["size"])
+            assertEquals("or", url.parameters["facet_logic"])
+            val facets = url.parameters.getAll("facet")!!
+            assertTrue("read_status:READING" in facets && "read_status:RE_READING" in facets)
+            assertTrue("file_type:EPUB" in facets && "file_type:AUDIOBOOK" !in facets)
+            // A book with no last-read time is not one being read.
+            assertEquals(listOf(101L), books.map { it.id })
+            assertEquals("EPUB", books.single().primaryFileType)
+        }
+
+        @Test
+        fun `getContinueReading falls back to the app endpoint before 3_3`() = runTest {
+            val paths = mutableListOf<String>()
+            val client = createClient(
+                MockEngine { request ->
+                    paths += request.url.encodedPath
+                    if (request.url.encodedPath == "/api/v1/books/page") {
+                        webPageResponse()
+                    } else {
+                        jsonResponse("""[{"id":1,"title":"Book 1","authors":[]}]""")
+                    }
+                }
+            )
+
+            val books = client.getContinueReading(baseUrl, serverId, limit = 5).getOrThrow()
+
+            assertEquals(listOf("/api/v1/books/page", "/api/v1/app/books/continue-reading"), paths)
+            assertEquals(listOf(1L), books.map { it.id })
+        }
+
+        @Test
+        fun `updateReadStatus posts the book and status to the status endpoint`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse("[]") })
+
+            val result = client.updateReadStatus(baseUrl, serverId, 101L, ReadStatus.READ)
 
             assertTrue(result.isSuccess)
-            assertEquals(1, result.getOrNull()!!.size)
-            assertTrue(capturedUrl!!.contains("limit=5"))
+            assertEquals(HttpMethod.Post, request!!.method)
+            assertEquals("/api/v1/books/status", request!!.url.encodedPath)
+            val body = json.decodeFromString<JsonObject>((request!!.body as TextContent).text)
+            assertEquals("READ", body["status"]!!.jsonPrimitive.content)
+            assertEquals("[101]", body["bookIds"].toString())
         }
     }
 
@@ -233,15 +295,15 @@ class GrimmoryClientTest {
     inner class Progress {
 
         @Test
-        fun `putAppBookProgress serializes request and targets app progress endpoint`() = runTest {
+        fun `putAppBookProgress posts the book id with the progress`() = runTest {
             var capturedBody: String? = null
-            var capturedUrl: String? = null
+            var capturedPath: String? = null
             var capturedMethod: HttpMethod? = null
             val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
+                capturedPath = request.url.encodedPath
                 capturedMethod = request.method
                 capturedBody = (request.body as TextContent).text
-                jsonResponse("{}")
+                respond("", HttpStatusCode.NoContent)
             }
             val client = createClient(engine)
 
@@ -253,41 +315,44 @@ class GrimmoryClientTest {
             val result = client.putAppBookProgress(baseUrl, serverId, 101L, request)
 
             assertTrue(result.isSuccess)
-            assertEquals(HttpMethod.Put, capturedMethod)
-            assertTrue(capturedUrl!!.contains("/api/v1/app/books/101/progress"))
+            assertEquals(HttpMethod.Post, capturedMethod)
+            assertEquals("/api/v1/books/progress", capturedPath)
 
             val body = json.decodeFromString<JsonObject>(capturedBody!!)
-            // bookId is path-bound in the v3.0.0 endpoint, so it must NOT appear in the body.
-            assertTrue(!body.containsKey("bookId"))
+            assertEquals("101", body["bookId"]?.jsonPrimitive?.content)
             val fileProgress = body["fileProgress"] as JsonObject
             assertEquals("5", fileProgress["bookFileId"]?.jsonPrimitive?.content)
+            assertEquals("epubcfi(/6/2)", (body["epubProgress"] as JsonObject)["cfi"]?.jsonPrimitive?.content)
         }
 
         @Test
-        fun `getAppBookProgress deserializes response and targets app progress endpoint`() = runTest {
-            var capturedUrl: String? = null
-            val responseJson = """
-                {"readProgress":0.42,"readStatus":"READING","lastReadTime":"2026-04-22T10:00:00Z",
-                 "epubProgress":{"cfi":"epubcfi(/6/4)","href":"ch1.xhtml","percentage":42.0},
-                 "koreaderProgress":{"percentage":0.42,"device":"KOReader","deviceId":"uuid-1","lastSyncTime":"2026-04-22T10:00:00Z"}}
-            """.trimIndent()
+        fun `putAppBookProgress keeps the status of a stale file id, for the retry`() = runTest {
+            val client = createClient(MockEngine { jsonResponse("""{"message":"Book file not found"}""", HttpStatusCode.NotFound) })
 
-            val engine = MockEngine { request ->
-                capturedUrl = request.url.toString()
-                jsonResponse(responseJson)
-            }
-            val client = createClient(engine)
+            val result = client.putAppBookProgress(
+                baseUrl, serverId, 101L,
+                GrimmoryUpdateProgressRequest(fileProgress = GrimmoryFileProgress(bookFileId = 99L, progressPercent = 1f))
+            )
 
-            val result = client.getAppBookProgress(baseUrl, serverId, 101L)
+            assertEquals(404, (result.exceptionOrNull() as GrimmoryHttpException).statusCode)
+        }
 
-            assertTrue(result.isSuccess)
-            val progress = result.getOrNull()!!
-            assertEquals(0.42f, progress.readProgress)
+        @Test
+        fun `getAppBookProgress reads the native book, KOReader progress on a 0-1 scale`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(MockEngine { request = it; jsonResponse(nativeBookJson) })
+
+            val progress = client.getAppBookProgress(baseUrl, serverId, 101L).getOrThrow()
+
+            assertEquals("/api/v1/books/101", request!!.url.encodedPath)
+            assertEquals(null, request!!.url.parameters["withDescription"])
             assertEquals(ReadStatus.READING, progress.readStatus)
+            assertEquals("2026-04-22T10:00:00Z", progress.lastReadTime)
             assertEquals(42.0f, progress.epubProgress!!.percentage)
-            assertEquals("KOReader", progress.koreaderProgress!!.device)
-            assertEquals(0.42f, progress.koreaderProgress!!.percentage)
-            assertTrue(capturedUrl!!.contains("/api/v1/app/books/101/progress"))
+            assertEquals("epubcfi(/6/4)", progress.epubProgress!!.cfi)
+            assertEquals(12, progress.pdfProgress!!.page)
+            assertEquals(0.425f, progress.koreaderProgress!!.percentage!!, 0.0001f)
+            assertEquals(null, progress.koreaderProgress!!.device)
         }
     }
 

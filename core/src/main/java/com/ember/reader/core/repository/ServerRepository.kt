@@ -9,6 +9,7 @@ import com.ember.reader.core.database.toDomain
 import com.ember.reader.core.database.toEntity
 import com.ember.reader.core.grimmory.GrimmoryAppClient
 import com.ember.reader.core.grimmory.GrimmoryClient
+import com.ember.reader.core.grimmory.GrimmoryEndpointFallback
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.grimmory.GrimmoryUser
 import com.ember.reader.core.model.Server
@@ -43,6 +44,7 @@ class ServerRepository @Inject constructor(
     private val grimmoryClient: GrimmoryClient,
     private val grimmoryAppClient: GrimmoryAppClient,
     private val grimmoryTokenManager: GrimmoryTokenManager,
+    private val grimmoryEndpointFallback: GrimmoryEndpointFallback,
     private val credentialEncryption: CredentialEncryption,
     private val syncStatusRepository: SyncStatusRepository
 ) {
@@ -79,6 +81,8 @@ class ServerRepository @Inject constructor(
         credentialEncryption.storePassword(CredentialEncryption.opdsPasswordKey(id), server.opdsPassword)
         credentialEncryption.storePassword(CredentialEncryption.kosyncPasswordKey(id), server.kosyncPassword)
         credentialEncryption.storePassword(grimmoryPasswordKey(id), server.grimmoryPassword)
+        // The server may have been upgraded or swapped for another: try its newer endpoints again.
+        grimmoryEndpointFallback.forget(id)
 
         // Auto-login to Grimmory if credentials are provided (regardless of isGrimmory flag)
         if (server.grimmoryUsername.isNotBlank() && server.grimmoryPassword.isNotBlank()) {
@@ -155,6 +159,7 @@ class ServerRepository @Inject constructor(
     }
 
     suspend fun delete(serverId: Long) {
+        grimmoryEndpointFallback.forget(serverId)
         // Extract local covers for downloaded books before server deletion
         // (SET_NULL will clear serverId, making server cover URLs inaccessible)
         withContext(Dispatchers.IO) {
@@ -227,7 +232,10 @@ class ServerRepository @Inject constructor(
     suspend fun tryGrimmoryRelogin(server: Server): Boolean {
         if (server.grimmoryUsername.isBlank() || server.grimmoryPassword.isBlank()) return false
         return grimmoryClient.login(server.url, server.grimmoryUsername, server.grimmoryPassword)
-            .onSuccess { tokens -> grimmoryTokenManager.storeTokens(server.id, tokens) }
+            .onSuccess { tokens ->
+                grimmoryTokenManager.storeTokens(server.id, tokens)
+                grimmoryEndpointFallback.forget(server.id)
+            }
             .onFailure { Timber.w(it, "Grimmory re-login failed for server ${server.id}") }
             .isSuccess
     }

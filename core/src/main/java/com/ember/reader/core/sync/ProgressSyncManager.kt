@@ -304,19 +304,17 @@ class ProgressSyncManager @Inject constructor(
         Timber.d("Sync pull: trying Grimmory for '${book.title}' grimmoryBookId=$grimmoryBookId")
         return runCatchingCancellable {
             val progress = grimmoryClient.getAppBookProgress(server.url, server.id, grimmoryBookId).getOrThrow()
-            // Grimmory stores progress with per-source scales:
-            //  - epubProgress.percentage:     0-100 (what Ember + web reader push)
-            //  - koreaderProgress.percentage: 0-1   (KOReader protocol)
-            //  - readProgress:                falls through to whichever stored value exists,
-            //                                 so scale is ambiguous — we pick typed sources first.
+            // Per-format percentages are 0-100 (what Ember + web reader push); the client
+            // puts koreaderProgress on the KOReader protocol's 0-1 scale.
             val pct = resolveGrimmoryPercentage(progress)
-            Timber.d("Sync pull: Grimmory resolved pct=$pct (readProgress=${progress.readProgress} epub=${progress.epubProgress?.percentage} koreader=${progress.koreaderProgress?.percentage}) for '${book.title}'")
+            Timber.d("Sync pull: Grimmory resolved pct=$pct (epub=${progress.epubProgress?.percentage} pdf=${progress.pdfProgress?.percentage} koreader=${progress.koreaderProgress?.percentage}) for '${book.title}'")
             if (pct == null || pct <= 0f) {
                 null
             } else {
                 RemoteSyncResult(
                     progress = ReadingProgress.fromRemote(book.id, server.id, pct, cfi = positionCfi(progress, pct)),
-                    source = progress.koreaderProgress?.device ?: "Grimmory",
+                    // Grimmory doesn't say which device pushed it; the kosync pull names KOReader devices.
+                    source = "Grimmory",
                     pdfPage = remotePdfPage(progress, pct)
                 )
             }
@@ -539,15 +537,10 @@ class ProgressSyncManager @Inject constructor(
     }
 
     /**
-     * Converts Grimmory's mixed-scale progress fields to Ember's 0-1 scale.
-     *
-     * 1. The furthest along of `koreaderProgress.percentage` (always 0-1, KOReader
-     *    protocol) and `epubProgress.percentage` or `pdfProgress.percentage` (always
-     *    0-100, what Ember/web reader push — divide). Any can be the stale one: a kosync push does not update
-     *    the per-format value, and the KOReader value only follows native pushes when the
-     *    user has KOReader sync enabled on the server.
-     * 2. `readProgress` (ambiguous: falls through to whichever source last wrote, so
-     *    scale depends on that source. Heuristic: values > 1 are 0-100.)
+     * The furthest along of Grimmory's progress fields, on Ember's 0-1 scale:
+     * `koreaderProgress.percentage` (already 0-1) and `epubProgress.percentage` or
+     * `pdfProgress.percentage` (0-100). Any can be the stale one: a kosync push does not
+     * update the per-format value, and a native push overwrites the KOReader one.
      */
     private fun resolveGrimmoryPercentage(
         progress: com.ember.reader.core.grimmory.GrimmoryAppBookProgress
@@ -555,14 +548,7 @@ class ProgressSyncManager @Inject constructor(
         val koreader = progress.koreaderProgress?.percentage?.takeIf { it > 0f }?.coerceIn(0f, 1f)
         val epub = progress.epubProgress?.percentage?.takeIf { it > 0f }?.let { (it / 100f).coerceIn(0f, 1f) }
         val pdf = progress.pdfProgress?.percentage?.takeIf { it > 0f }?.let { (it / 100f).coerceIn(0f, 1f) }
-        listOfNotNull(koreader, epub, pdf).maxOrNull()?.let { return it }
-        val raw = progress.readProgress ?: return null
-        if (raw <= 0f) return null
-        return if (raw > 1f) {
-            (raw / 100f).coerceIn(0f, 1f)
-        } else {
-            raw
-        }
+        return listOfNotNull(koreader, epub, pdf).maxOrNull()
     }
 
     /**

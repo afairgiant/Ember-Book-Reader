@@ -79,8 +79,9 @@ data class GrimmoryFileProgress(
 )
 
 /**
- * One entry of `files[]` on `GET /api/v1/app/books/{id}`. Grimmory's Java field is the
- * primitive `boolean isPrimary`, which Jackson serializes as `"primary"`.
+ * One of the book's files: its primary file or one of its other formats. Built from the
+ * native book's `primaryFile` and `alternativeFormats`; the deprecated
+ * `GET /api/v1/app/books/{id}` sent these as `files[]`, with `"primary"` for its flag.
  */
 @Serializable
 data class GrimmoryAppBookFile(
@@ -97,8 +98,6 @@ data class GrimmoryBookDetail(
     val subtitle: String? = null,
     val description: String? = null,
     val readStatus: ReadStatus? = null,
-    /** Overall/latest reading progress (0-1 scale). Reflects whichever client pushed last. */
-    val readProgress: Float? = null,
     val personalRating: Int? = null,
     val authors: List<String> = emptyList(),
     val categories: Set<String>? = null,
@@ -146,12 +145,11 @@ data class GrimmoryShelfSummary(
 )
 
 /**
- * Body for `PUT /api/v1/app/books/{bookId}/progress` (v3.0.0). `bookId` is
- * path-bound so it is not in the body. Per-format progress siblings
- * (`epubProgress`, `pdfProgress`, …) are accepted by the server but marked
- * `@Deprecated` — Ember keeps `epubProgress` populated as a backstop to cover
- * the case where `fileProgress.bookFileId` couldn't be resolved. When
- * `fileProgress` is present the server ignores the per-format siblings.
+ * The progress Ember pushes for one book. Per-format progress siblings (`epubProgress`,
+ * `pdfProgress`, …) are accepted by the server but marked `@Deprecated` — Ember keeps
+ * `epubProgress` populated as a backstop to cover the case where
+ * `fileProgress.bookFileId` couldn't be resolved. When `fileProgress` is present the
+ * server ignores the per-format siblings. Sent as [GrimmoryReadProgressRequest].
  */
 @Serializable
 data class GrimmoryUpdateProgressRequest(
@@ -161,14 +159,33 @@ data class GrimmoryUpdateProgressRequest(
     val dateFinished: String? = null
 )
 
+/** Body for `POST /api/v1/books/progress` (all servers from 3.0.0): the book is in the body. */
+@Serializable
+data class GrimmoryReadProgressRequest(
+    val bookId: Long,
+    val fileProgress: GrimmoryFileProgress? = null,
+    val epubProgress: GrimmoryEpubProgress? = null,
+    val pdfProgress: GrimmoryPdfProgress? = null,
+    val dateFinished: String? = null
+) {
+    companion object {
+        fun of(bookId: Long, request: GrimmoryUpdateProgressRequest) = GrimmoryReadProgressRequest(
+            bookId = bookId,
+            fileProgress = request.fileProgress,
+            epubProgress = request.epubProgress,
+            pdfProgress = request.pdfProgress,
+            dateFinished = request.dateFinished
+        )
+    }
+}
+
 /**
- * Response from `GET /api/v1/app/books/{bookId}/progress` (v3.0.0). Matches
- * Grimmory's `AppBookProgressResponse` — a progress-only slice of book detail
- * used by the mobile sync path to avoid over-fetching the full detail DTO.
+ * A book's progress as Grimmory holds it, read from the native book
+ * (`GET /api/v1/books/{id}`). Per-format percentages are 0–100; [koreaderProgress]
+ * is on the KOReader protocol's 0–1 scale.
  */
 @Serializable
 data class GrimmoryAppBookProgress(
-    val readProgress: Float? = null,
     val readStatus: ReadStatus? = null,
     val lastReadTime: String? = null,
     val epubProgress: GrimmoryEpubProgress? = null,
@@ -197,8 +214,10 @@ data class GrimmoryAudiobookProgress(
     val percentage: Float? = null
 )
 
+/** Body for `POST /api/v1/books/status` (all servers from 3.0.0). */
 @Serializable
-data class GrimmoryStatusRequest(
+data class GrimmoryReadStatusUpdateRequest(
+    val bookIds: List<Long>,
     val status: ReadStatus
 )
 

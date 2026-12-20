@@ -4,7 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import com.ember.reader.core.grimmory.GrimmoryAppBook
 import com.ember.reader.core.grimmory.GrimmoryAppClient
 import com.ember.reader.core.grimmory.GrimmoryAppPage
-import com.ember.reader.core.grimmory.GrimmoryBookDetail
+import com.ember.reader.core.grimmory.GrimmoryFullBook
+import com.ember.reader.core.grimmory.GrimmoryFullBookMetadata
 import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.hardcover.HardcoverTokenManager
@@ -89,11 +90,15 @@ class BookDetailViewModelTest {
         every { hardcoverTokenManager.isConnected() } returns false
         every { serverAppearanceResolver.appearances } returns flowOf(emptyMap())
         every { appPreferencesRepository.audiobookUpNextFlow } returns flowOf(emptyList())
-        coEvery { grimmoryClient.getBookDetail(any(), any(), any()) } returns Result.success(
-            GrimmoryBookDetail(id = 3L, title = "Dracula", seriesName = "Gothic Classics"),
-        )
-        coEvery { grimmoryAppClient.getBookDetailFull(any(), any(), any()) } returns
-            Result.failure(IllegalStateException("not needed here"))
+        coEvery { grimmoryAppClient.getBookDetailFull(any(), any(), any(), any()) } answers {
+            Result.success(
+                GrimmoryFullBook(
+                    id = thirdArg(),
+                    title = "Dracula",
+                    metadata = GrimmoryFullBookMetadata(seriesName = "Gothic Classics"),
+                ),
+            )
+        }
         coEvery { grimmoryAppClient.getSeriesBooks(any(), any(), any(), any(), any()) } returns Result.success(
             GrimmoryAppPage(
                 content = listOf(
@@ -140,7 +145,7 @@ class BookDetailViewModelTest {
         bookEmissions.emit(dracula)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { grimmoryClient.getBookDetail(server.url, 1L, 3L) }
+        coVerify(exactly = 1) { grimmoryAppClient.getBookDetailFull(server.url, 1L, 3L, true) }
         coVerify(exactly = 1) { grimmoryAppClient.getSeriesBooks(server.url, 1L, "Gothic Classics", any(), any()) }
         assertEquals(listOf(2L), viewModel.seriesBooks.value.map { it.grimmoryBookId })
     }
@@ -154,8 +159,8 @@ class BookDetailViewModelTest {
         bookEmissions.emit(dracula.copy(opdsEntryId = "urn:booklore:book:9"))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { grimmoryClient.getBookDetail(server.url, 1L, 3L) }
-        coVerify(exactly = 1) { grimmoryClient.getBookDetail(server.url, 1L, 9L) }
+        coVerify(exactly = 1) { grimmoryAppClient.getBookDetailFull(server.url, 1L, 3L, true) }
+        coVerify(exactly = 1) { grimmoryAppClient.getBookDetailFull(server.url, 1L, 9L, true) }
     }
 
     @Test
@@ -167,7 +172,7 @@ class BookDetailViewModelTest {
         viewModel.refreshFromServer()
         advanceUntilIdle()
 
-        coVerify(exactly = 2) { grimmoryClient.getBookDetail(server.url, 1L, 3L) }
+        coVerify(exactly = 2) { grimmoryAppClient.getBookDetailFull(server.url, 1L, 3L, true) }
     }
 
     private companion object {
