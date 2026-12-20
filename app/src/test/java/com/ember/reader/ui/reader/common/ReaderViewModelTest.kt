@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -175,6 +176,31 @@ class ReaderViewModelTest {
         // Dismiss should keep it null (no-op if already null, but verifies the method works)
         viewModel.dismissSyncConflict()
         assertNull(viewModel.syncConflict.value)
+    }
+
+    @Test
+    fun `readingPreferences keeps the load-time ones until reading begins, then the current ones`() = runTest {
+        coEvery { bookRepository.getById(any()) } returns null
+        val current = ReaderPreferences(fontSize = 24f)
+        every { bookReaderPreferencesRepository.observeEffective(any()) } returns flowOf(current)
+        // The position reported below is saved after a debounce.
+        coEvery { readingProgressRepository.updateProgress(any(), any(), any(), any(), any()) } returns Unit
+        val viewModel = createViewModel()
+        backgroundScope.launch(testDispatcher) { viewModel.preferences.collect {} }
+        advanceUntilIdle()
+        val loadTime = ReaderPreferences(fontSize = 18f)
+        val state = ReaderUiState.Ready(
+            publication = mockk(),
+            initialLocator = null,
+            book = mockk(),
+            preferences = loadTime,
+        )
+
+        assertEquals(loadTime, viewModel.readingPreferences(state))
+
+        // A navigator rebuilt after a rotation, once the reader has reported a position.
+        viewModel.onLocatorChanged(mockk(relaxed = true))
+        assertEquals(current, viewModel.readingPreferences(state))
     }
 
     @Test

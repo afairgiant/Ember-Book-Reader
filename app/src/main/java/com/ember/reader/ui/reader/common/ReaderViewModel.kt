@@ -460,6 +460,14 @@ class ReaderViewModel @Inject constructor(
         scheduleSaveProgress(locator)
     }
 
+    /**
+     * The preferences to build a navigator with: those captured when the book loaded, or, once
+     * reading has begun (a navigator rebuilt after a rotation), the ones in use now. A navigator
+     * built with others reflows when the current ones are submitted, and moves off the page.
+     */
+    fun readingPreferences(state: ReaderUiState.Ready): ReaderPreferences =
+        if (_currentLocator.value != null) preferences.value else state.preferences
+
     private fun currentSessionLocation(): String? =
         sessionLocation(book?.format, _currentLocator.value, positionCfi?.second)
 

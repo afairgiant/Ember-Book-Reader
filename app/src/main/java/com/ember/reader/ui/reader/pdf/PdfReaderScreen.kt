@@ -229,7 +229,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                     ).createFragmentFactory(
                         // After a rotation, carry on from the page being read.
                         initialLocator = viewModel.currentLocator.value ?: state.initialLocator,
-                        initialPreferences = state.preferences.toPdfiumPreferences()
+                        initialPreferences = viewModel.readingPreferences(state).toPdfiumPreferences()
                     ),
                     locatorFlow = { fragment ->
                         (
