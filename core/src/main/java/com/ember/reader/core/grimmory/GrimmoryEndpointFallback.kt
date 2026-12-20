@@ -12,6 +12,9 @@ import timber.log.Timber
 enum class GrimmoryFeature(val since: String) {
     /** `GET /api/v1/books/page` in browse mode (sort, facets, query). */
     BROWSE_BOOKS("3.3.0"),
+
+    /** `GET /api/v1/stats/reading/...`, which replaces the deprecated `/user-stats`. */
+    STATS_V2("3.6.0"),
 }
 
 /**
