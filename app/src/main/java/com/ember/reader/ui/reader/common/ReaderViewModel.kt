@@ -44,8 +44,10 @@ import com.ember.reader.core.sync.RepairSummary
 import com.ember.reader.core.sync.SourceOutcome
 import com.ember.reader.ui.reader.epub.AutoScrollSpeed
 import com.ember.reader.ui.reader.epub.ReadAloud
+import com.ember.reader.ui.reader.pdf.isLastPdfPage
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPage
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPercentage
+import com.ember.reader.ui.reader.pdf.pdfPageAt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import javax.inject.Inject
@@ -67,6 +69,7 @@ import kotlinx.coroutines.launch
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locateProgression
+import org.readium.r2.shared.publication.services.positions
 import timber.log.Timber
 
 @HiltViewModel
@@ -190,6 +193,13 @@ class ReaderViewModel @Inject constructor(
     private val _highlights = MutableStateFlow<List<Highlight>>(emptyList())
     val highlights: StateFlow<List<Highlight>> = _highlights.asStateFlow()
 
+    /**
+     * The PDF should show its last page once the next navigator has loaded: it was opened on
+     * it, or the screen rotated while on it. No locator gets there (see PdfLastPage), so the
+     * screen jumps there itself and clears this. Kept here so it outlives a rotation.
+     */
+    var pdfLastPagePending: Boolean = false
+
     private val _currentLocator = MutableStateFlow<Locator?>(null)
     val currentLocator: StateFlow<Locator?> = _currentLocator.asStateFlow()
 
@@ -280,6 +290,13 @@ class ReaderViewModel @Inject constructor(
         // and the page says where it is more surely than the reader's own locator does.
         targetLocatorJson?.let(PdfBookmarkPage::of)?.let { page ->
             pub.locatorOpeningPdfPage(page)?.let { initialLocator = it }
+        }
+        // No locator opens a PDF's last page (see PdfLastPage): the screen goes there itself.
+        if (loadedBook.format == BookFormat.PDF) {
+            val pageCount = pub.positions().size
+            val targetPage = targetLocatorJson?.let(PdfBookmarkPage::of)
+                ?: localProgress?.takeIf { it.percentage > 0f }?.let { pdfPageAt(it.percentage, pageCount) }
+            pdfLastPagePending = targetPage != null && isLastPdfPage(targetPage, pageCount)
         }
 
         // Wait for the real (DataStore-backed) preferences before handing the

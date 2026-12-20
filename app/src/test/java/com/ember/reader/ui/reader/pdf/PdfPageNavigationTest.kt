@@ -1,7 +1,9 @@
 package com.ember.reader.ui.reader.pdf
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PdfPageNavigationTest {
@@ -42,5 +44,20 @@ class PdfPageNavigationTest {
         assertNull(pdfPageOfFragments(listOf("chapter-2")))
         assertNull(pdfPageOfFragments(listOf("page=0")))
         assertNull(pdfPageOfFragments(emptyList()))
+    }
+
+    @Test
+    fun `only the last page of a document of several counts as the last page`() {
+        assertTrue(isLastPdfPage(10, pageCount = 10))
+        assertTrue(isLastPdfPage(11, pageCount = 10))
+        assertFalse(isLastPdfPage(9, pageCount = 10))
+        assertFalse(isLastPdfPage(1, pageCount = 1))
+        assertFalse(isLastPdfPage(5, pageCount = 0))
+    }
+
+    @Test
+    fun `a book saved at 100 percent is on its last page, one just before it is not`() {
+        assertTrue(isLastPdfPage(pdfPageAt(1f, pageCount = 10), pageCount = 10))
+        assertFalse(isLastPdfPage(pdfPageAt(8f / 9, pageCount = 10), pageCount = 10))
     }
 }

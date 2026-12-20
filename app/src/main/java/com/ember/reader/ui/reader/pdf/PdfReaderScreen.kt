@@ -67,6 +67,11 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    // A rotation rebuilds the navigator from its locator, which can't say the
+                    // last page: the view can, and the new navigator is sent there.
+                    if (activity?.isChangingConfigurations == true) {
+                        viewModel.pdfLastPagePending = pdfViewOf(navigator)?.showsLastPage() == true
+                    }
                     val latest = navigator?.currentLocator?.value
                     if (latest != null) {
                         viewModel.saveProgressLatest(latest)
@@ -162,6 +167,17 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
         is ReaderUiState.Ready -> {
             // Adjust the locator's totalProgression for page-based display
             val totalPages = state.publication.metadata.numberOfPages ?: 0
+
+            // Goes to [page], counted from 1. The last page goes through the PDF view, as no
+            // locator reaches it (see PdfLastPage); any other the roundabout locator way.
+            suspend fun goToPdfPage(page: Int) {
+                val pdfView = pdfViewOf(navigator)
+                if (pdfView != null && isLastPdfPage(page, totalPages)) {
+                    pdfView.jumpTo(totalPages - 1, false)
+                } else {
+                    state.publication.locatorOpeningPdfPage(page)?.let { navigator?.go(it) }
+                }
+            }
             val loc = currentLocator
             // Derive current page from totalProgression (more reliable than position)
             val currentPage = if (loc != null && totalPages > 0) {
@@ -215,7 +231,11 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                 onOpenPreferences = { showPreferences = true },
                 onSeekToProgression = { progression ->
                     scope.launch {
-                        state.publication.locatorOpeningPdfPercentage(progression)?.let { navigator?.go(it) }
+                        if (totalPages > 0) {
+                            goToPdfPage(pdfPageAt(progression, totalPages))
+                        } else {
+                            state.publication.locatorOpeningPdfPercentage(progression)?.let { navigator?.go(it) }
+                        }
                     }
                 },
                 brightness = preferences.brightness,
@@ -253,6 +273,10 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                             findPdfView(root)?.setBackgroundColor(android.graphics.Color.DKGRAY)
                                 ?: root.setBackgroundColor(android.graphics.Color.DKGRAY)
                         }
+                        if (viewModel.pdfLastPagePending) {
+                            viewModel.pdfLastPagePending = false
+                            scope.launch { pdfViewOf(fragment)?.showLastPage() }
+                        }
                     }
                 )
             }
@@ -262,9 +286,13 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
             LaunchedEffect(pendingNavigation, navigator) {
                 val pending = pendingNavigation ?: return@LaunchedEffect
                 val nav = navigator ?: return@LaunchedEffect
-                val target = pending.pdfPage?.let { state.publication.locatorOpeningPdfPage(it) }
-                    ?: pending.percentage?.let { state.publication.locatorOpeningPdfPercentage(it) }
-                target?.let { nav.go(it) }
+                val page = pending.pdfPage
+                    ?: pending.percentage?.takeIf { totalPages > 0 }?.let { pdfPageAt(it, totalPages) }
+                if (page != null) {
+                    goToPdfPage(page)
+                } else {
+                    pending.percentage?.let { state.publication.locatorOpeningPdfPercentage(it) }?.let { nav.go(it) }
+                }
                 viewModel.onNavigationHandled()
             }
 
@@ -335,10 +363,12 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                         scope.launch {
                             // By its page where it has one: a bookmark from the server has
                             // no locator of the reader's to go to.
-                            val target = PdfBookmarkPage.of(bookmark.locatorJson)
-                                ?.let { state.publication.locatorOpeningPdfPage(it) }
-                                ?: bookmark.locatorJson.toLocator()
-                            target?.let { navigator?.go(it) }
+                            val page = PdfBookmarkPage.of(bookmark.locatorJson)
+                            if (page != null) {
+                                goToPdfPage(page)
+                            } else {
+                                bookmark.locatorJson.toLocator()?.let { navigator?.go(it) }
+                            }
                         }
                         showBookmarks = false
                     },
@@ -355,10 +385,8 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                         scope.launch {
                             // An entry names its page; the navigator has to be asked for it
                             // the same roundabout way as any other page number.
-                            val target = pdfPageOfFragments(locator.locations.fragments)
-                                ?.let { state.publication.locatorOpeningPdfPage(it) }
-                                ?: locator
-                            navigator?.go(target)
+                            val page = pdfPageOfFragments(locator.locations.fragments)
+                            if (page != null) goToPdfPage(page) else navigator?.go(locator)
                         }
                         showToc = false
                     },
@@ -405,12 +433,3 @@ private fun com.ember.reader.core.model.ReaderPreferences.toPdfiumPreferences():
 }
 
 /** Recursively find the PDFView (com.github.barteksc.pdfviewer.PDFView) in the view tree */
-private fun findPdfView(view: android.view.View): android.view.View? {
-    if (view.javaClass.name.contains("PDFView")) return view
-    if (view is android.view.ViewGroup) {
-        for (i in 0 until view.childCount) {
-            findPdfView(view.getChildAt(i))?.let { return it }
-        }
-    }
-    return null
-}
