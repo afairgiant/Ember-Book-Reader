@@ -110,6 +110,9 @@ Ember computes real EPUB CFIs by injecting foliate-js's `epubcfi.js` (the librar
 ### EPUB Scroll Mode Infinite Scroll
 Scroll mode shows one chapter at a time. Swiping on past the end of a chapter opens the next one, and swiping back past its start opens the one before at its end (`ChapterPullController`); a horizontal swipe changes chapter too. (Auto-scroll, the play button in the reader's bottom bar, also moves on to the next chapter by itself.) The chapters are still separate pages: true continuous/infinite vertical scrolling, with one chapter running into the next on screen, is not implemented. It requires deeper integration with Readium's CSS `overflow: scrolled-continuous` or loading multiple chapters into a single scrollable WebView.
 
+### Grimmory Series List After `app/series` Is Removed
+Grimmory 3.6.0 deprecated the mobile `/api/v1/app/*` endpoints. Ember has moved off all of them except `GET /api/v1/app/series`, which is still the only source of a series' read count, total and cover books (Grimmory's own web sidebar still calls it). Ember asks it first; on a server without it, the series list comes from the series facet (`/api/v1/books/facets/series`, 3.6.0+): names and book counts only, no covers (a placeholder shows), "Most Read" and "Recent" sort by name. See `docs/grimmory-3.6-migration/`.
+
 ### Grimmory Audiobook Covers in OPDS (fixed upstream in v3.5)
 Grimmory before v3.5 doesn't include cover links for audiobooks in its OPDS feed (it checked `coverUpdatedOn` but audiobooks use `audiobookCoverUpdatedOn`). Grimmory v3.5 emits them. Ember still builds audiobook cover URLs itself rather than taking them from OPDS, so covers work on older servers. It uses `/api/v1/media/book/{id}/audiobook-cover`, the cover the library holds; the player's `/api/v1/audiobooks/{id}/cover` only reads art embedded in the audio files and 404s for books without it (checked on v3.5).
 

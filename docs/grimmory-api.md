@@ -4,8 +4,8 @@ Reverse-engineered from Grimmory source (Spring Boot / Java 25) at tag **v3.0.0*
 Base URL: `http(s)://<server>:<port>` (default port 6060).
 
 > **v3.6.0 changes that affect Ember** (full mapping and plan: `docs/grimmory-3.6-migration/`):
-> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` and `app/filter-options` (no full replacement yet), and on servers before 3.3.0 the book lists (fallback when the endpoint is missing).
-> - Access tokens carry `scope: "api"` and refresh tokens are looked up by JWT ID, with no migration: every session from before the upgrade is rejected once.
+> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` (no full replacement yet; asked first, the series facet when it's gone), and on servers before 3.3.0 the book lists and filter options (fallback when the endpoint is missing). Stats come from [`/api/v1/stats/reading`](#reading-stats-apiv1statsreading-v360) (when missing, `/user-stats`).
+> - Access tokens carry `scope: "api"` and refresh tokens are looked up by JWT ID. An access token from before the upgrade is rejected (401), but on a device the refresh then succeeded, so Ember carried on without a new sign-in.
 > - `PATCH /api/koreader/users/me/sync-progress-with-grimmory` / `-booklore` are gone: a kosync push always updates the native EPUB progress (xpointer → CFI; a Readium locator fails that conversion harmlessly).
 > - `FileMoveRequest` drops `bookIds` (Ember still sends it for older servers; unknown fields are ignored).
 
@@ -49,7 +49,7 @@ Base URL: `http(s)://<server>:<port>` (default port 6060).
 9. [Shelves](#shelves)
 10. [OPDS Catalog](#opds-catalog)
 11. [KoReader / Kosync](#koreader--kosync)
-12. [User Stats](#user-stats)
+12. [Reading Stats](#reading-stats-apiv1statsreading-v360) (v3.6.0+); [User Stats](#user-stats) (deprecated)
 13. [EPUB / PDF / CBX Readers](#epub--pdf--cbx-readers)
 14. [Audiobook Reader](#audiobook-reader)
 15. [Uploads & Bookdrop](#uploads--bookdrop)
@@ -252,10 +252,12 @@ How Ember maps the deprecated app endpoints:
 | `GET app/shelves/magic` | `GET /api/magic-shelves` (no `/v1`; `isPublic`, not `publicShelf`) | 3.0.0 |
 | `GET app/authors` | `GET authors` (full list; `authors/page` is 3.6-only) | 3.0.0 |
 | `GET app/notebook/books` + `…/entries` | `GET notebook/export` (every entry, newest first) | 3.0.0 |
+| `GET app/filter-options` | `GET books/facets/author` and `…/language` (paged, `next` link) on 3.6.0+; `GET books/facets` (values inline, at most 100 each) on 3.3.0–3.5.x; the app endpoint before. Scoped by `facet=library:{id}` / `shelf:{id}` / `shelf:magic:{id}`. Facets carry only a language code; Ember names it on the device. | 3.3.0 |
+| `GET app/series` | **Kept first** (the only source of read counts, totals and covers). If it's gone: `GET books/facets/series` (3.6.0+), names and book counts only, sorted on the device by name or size. | — |
 
 ## Mobile App API (`/api/v1/app/`)
 
-> **Deprecated in v3.6.0, for removal.** Ember only calls `app/series` and `app/filter-options` here, plus the book lists on servers before 3.3.0. See [Browsing Books](#browsing-books-apiv1bookspage).
+> **Deprecated in v3.6.0, for removal.** Ember only calls `app/series` here, plus the book lists and `app/filter-options` on servers before 3.3.0. See [Browsing Books](#browsing-books-apiv1bookspage).
 
 Lightweight endpoints for mobile clients. All require JWT auth.
 
@@ -1203,7 +1205,26 @@ PATCH /api/v1/koreader-users/me/sync-progress-with-booklore?enabled=true
 
 ---
 
+## Reading Stats (`/api/v1/stats/reading`, v3.6.0+)
+
+Replaces `/user-stats` (deprecated in v3.6.0). Same permission (`canAccessUserStats` or admin). Every endpoint takes `tz` (IANA zone; **defaults to UTC**, where `/user-stats` used the server's zone) and optional book filters `facet`, `facet_logic`, `query`. Weekdays are ISO (1 = Monday). Unlike `/user-stats`, **audiobook listening counts**. Ember tries these first and falls back to `/user-stats` when they are missing (servers before 3.6.0 answer with their web page).
+
+| Endpoint | Response | Ember uses it for |
+|---|---|---|
+| `GET days?year=YYYY` | `{rows:[{day:"YYYY-MM-DD", sessions}], streaks:{current, longest, readingDays}}`. `rows` are only days with sessions, in that year; `streaks` are all time (`current` counts a run that ended yesterday). | Streak numbers; the 52-week grid from this year's and last year's `rows`. |
+| `GET week?week=YYYY-Www` | `{rows:[{bookId, title, format, start, end}], truncated}`; sessions overlapping the ISO week, instants (`…Z`), at most 200. No duration. | Weekly timeline (duration = end − start; times shown in the device's zone). |
+| `GET slots?period=all\|YYYY\|YYYY-MM\|YYYY-Www` | `{rows:[{weekday, hour, seconds}], days:[7 counts, Monday first]}` | Peak hours (sum by hour), favourite days (sum by weekday), the weekday × time grid. |
+| `GET distribution/{status\|rating\|stopped}` | `{rows:[{value, books}], other?, average?}`; `value` is a status name, a number or null. Counts books the user can see, `UNSET` included. | Status counts. |
+| `GET genres` | `{rows:[{genre, seconds}]}`, top 36 by time. No book or session counts. | Genre time (the "N books" label is hidden on 3.6+). |
+| `length`, `comparison`, `decade`, `flow`, `activity`, `series`, `series/summary`, `profile`, `days-to-finish?year` | See `StatsResponses.java`. | Not used. |
+
+`/api/v1/stats/library/...` (`distribution/{dimension}`, `top/{kind}`) needs `canAccessLibraryStats`; Ember doesn't use it.
+
+Gone with `/user-stats` (no equivalent on 3.6+): page-turner scores, all-time reading dates, per-session scatter points, session counts per hour or weekday, the progress buckets. Ember no longer calls `heatmap`, `dates` or `page-turner-scores`.
+
 ## User Stats
+
+> **Deprecated in v3.6.0, for removal.** Ember calls these only on servers before 3.6.0. See [Reading Stats](#reading-stats-apiv1statsreading-v360).
 
 All endpoints require `canAccessUserStats` or admin. All under `/api/v1/user-stats/`.
 

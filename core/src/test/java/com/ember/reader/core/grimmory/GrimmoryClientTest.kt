@@ -154,21 +154,6 @@ class GrimmoryClientTest {
         }
 
         @Test
-        fun `page turner scores decode when pageCount is null`() = runTest {
-            val engine = MockEngine {
-                jsonResponse(
-                    """[{"bookId":1,"bookTitle":"T","categories":[],"pageCount":null,"personalRating":null,""" +
-                        """"gripScore":50,"totalSessions":3,"avgSessionDurationSeconds":10.0,""" +
-                        """"sessionAcceleration":0.0,"gapReduction":0.0,"finishBurst":false}]"""
-                )
-            }
-
-            val scores = createClient(engine).getPageTurnerScores(baseUrl, serverId).getOrThrow()
-
-            assertEquals(null, scores.single().pageCount)
-        }
-
-        @Test
         fun `login returns failure on 401`() = runTest {
             val engine = MockEngine {
                 jsonResponse("""{"error":"Invalid credentials"}""", HttpStatusCode.Unauthorized)
@@ -468,23 +453,113 @@ class GrimmoryClientTest {
     @Nested
     inner class Stats {
 
+        private val daysJson =
+            """{"rows":[{"day":"2026-12-18","sessions":2},{"day":"2026-12-19","sessions":1}],""" +
+                """"streaks":{"current":2,"longest":9,"readingDays":40}}"""
+
         @Test
-        fun `getReadingStreak deserializes response`() = runTest {
-            val responseJson = """
-                {"currentStreak":5,"longestStreak":10,"totalReadingDays":42,"last52Weeks":[{"date":"2026-01-01","active":true}]}
-            """.trimIndent()
+        fun `getReadingStreak reads this year's and last year's days with the device's zone`() = runTest {
+            val requests = mutableListOf<io.ktor.client.request.HttpRequestData>()
+            val client = createClient(MockEngine { requests += it; jsonResponse(daysJson) })
 
-            val engine = MockEngine { jsonResponse(responseJson) }
-            val client = createClient(engine)
+            val streak = client.getReadingStreak(baseUrl, serverId).getOrThrow()
 
-            val result = client.getReadingStreak(baseUrl, serverId)
+            val year = java.time.LocalDate.now().year
+            assertEquals(listOf("/api/v1/stats/reading/days", "/api/v1/stats/reading/days"), requests.map { it.url.encodedPath })
+            assertEquals(listOf("$year", "${year - 1}"), requests.map { it.url.parameters["year"] })
+            assertEquals(java.time.ZoneId.systemDefault().id, requests.first().url.parameters["tz"])
+            assertEquals(2, streak.currentStreak)
+            assertEquals(9, streak.longestStreak)
+            assertEquals(40, streak.totalReadingDays)
+            assertEquals(365, streak.last52Weeks.size)
+        }
 
-            assertTrue(result.isSuccess)
-            val streak = result.getOrNull()!!
+        @Test
+        fun `before 3_6 the stats fall back to user-stats, and stay there`() = runTest {
+            val paths = mutableListOf<String>()
+            val client = createClient(
+                MockEngine { request ->
+                    paths += request.url.encodedPath
+                    when {
+                        request.url.encodedPath.startsWith("/api/v1/stats/") -> webPageResponse()
+                        request.url.encodedPath.endsWith("/streak") ->
+                            jsonResponse("""{"currentStreak":5,"longestStreak":10,"totalReadingDays":42,"last52Weeks":[{"date":"2026-01-01","active":true}]}""")
+                        else -> jsonResponse("""[{"hourOfDay":9,"sessionCount":1,"totalDurationSeconds":60}]""")
+                    }
+                }
+            )
+
+            val streak = client.getReadingStreak(baseUrl, serverId).getOrThrow()
+            val hours = client.getPeakHours(baseUrl, serverId).getOrThrow()
+
             assertEquals(5, streak.currentStreak)
-            assertEquals(10, streak.longestStreak)
-            assertEquals(42, streak.totalReadingDays)
             assertEquals(1, streak.last52Weeks.size)
+            assertEquals(9, hours.single().hourOfDay)
+            assertEquals(
+                listOf("/api/v1/stats/reading/days", "/api/v1/user-stats/reading/streak", "/api/v1/user-stats/reading/peak-hours"),
+                paths,
+            )
+        }
+
+        @Test
+        fun `getReadingTimeline asks for the ISO week by its week-based year`() = runTest {
+            var request: io.ktor.client.request.HttpRequestData? = null
+            val client = createClient(
+                MockEngine {
+                    request = it
+                    jsonResponse(
+                        """{"rows":[{"bookId":3,"title":"Dracula","format":"EPUB",""" +
+                            """"start":"2026-12-31T23:00:00Z","end":"2026-12-31T23:45:00Z"}],"truncated":false}"""
+                    )
+                }
+            )
+
+            val entries = client.getReadingTimeline(baseUrl, serverId, year = 2026, week = 3).getOrThrow()
+
+            assertEquals("/api/v1/stats/reading/week", request!!.url.encodedPath)
+            assertEquals("2026-W03", request!!.url.parameters["week"])
+            assertEquals("Dracula", entries.single().bookTitle)
+            assertEquals(45 * 60L, entries.single().totalDurationSeconds)
+        }
+
+        @Test
+        fun `peak hours, favourite days and the scatter read the slots of a period`() = runTest {
+            val requests = mutableListOf<io.ktor.client.request.HttpRequestData>()
+            val client = createClient(
+                MockEngine {
+                    requests += it
+                    jsonResponse("""{"rows":[{"weekday":3,"hour":9,"seconds":600}],"days":[52,52,53,52,52,52,52]}""")
+                }
+            )
+
+            client.getPeakHours(baseUrl, serverId).getOrThrow()
+            client.getFavoriteDays(baseUrl, serverId).getOrThrow()
+            client.getSessionScatter(baseUrl, serverId, 2026).getOrThrow()
+
+            assertEquals(setOf("/api/v1/stats/reading/slots"), requests.map { it.url.encodedPath }.toSet())
+            assertEquals(listOf("all", "all", "2026"), requests.map { it.url.parameters["period"] })
+        }
+
+        @Test
+        fun `distributions and genres read their endpoints`() = runTest {
+            val client = createClient(
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/api/v1/stats/reading/distribution/status" ->
+                            jsonResponse("""{"rows":[{"value":"READ","books":4},{"value":"UNSET","books":2}]}""")
+                        "/api/v1/stats/reading/genres" -> jsonResponse("""{"rows":[{"genre":"Horror","seconds":3600}]}""")
+                        else -> jsonResponse("{}", HttpStatusCode.BadRequest)
+                    }
+                }
+            )
+
+            val distributions = client.getBookDistributions(baseUrl, serverId).getOrThrow()
+            val genres = client.getGenreStats(baseUrl, serverId).getOrThrow()
+
+            assertEquals(listOf("READ" to 4, "UNSET" to 2), distributions.statusDistribution.map { it.status to it.count })
+            assertEquals("Horror", genres.single().genre)
+            assertEquals(3600L, genres.single().totalDurationSeconds)
+            assertEquals(null, genres.single().bookCount)
         }
     }
 

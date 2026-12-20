@@ -60,10 +60,10 @@ Order: PR 1 → PR 2 → PR 3. PR 2 depends on the fallback helper PR 1 adds.
 | `GET app/shelves` | `GET shelves` | 3.0.0 | drop-in superset |
 | `GET app/shelves/magic` | `GET /api/magic-shelves` (no `/v1`) | 3.0.0 | field is `isPublic`, not `publicShelf` |
 | `GET app/shelves/magic/{id}/books` | `GET books/page?facet=shelf:magic:{id}` | 3.3.0 | |
-| `GET app/series` | **none** | — | Grimmory's own web sidebar still calls it. Keep it, with a degraded fallback (PR 3). |
+| `GET app/series` | **none** | — | Kept first; the series facet (3.6+) when it's gone (PR 3, done) |
 | `GET app/series/{name}/books` | `GET books/page?facet=series:{name}&sort=seriesNumber` | 3.3.0 | no path encoding issues |
 | `GET app/authors` | `GET authors` (full list) | 3.0.0 | `authors/page` is 3.6-only |
-| `GET app/filter-options` | partial: `books/facets` (3.5 inline values) / `books/facets/{name}` (3.6) | 3.3.0 | 3-level fallback in PR 3; language labels rebuilt on device |
+| `GET app/filter-options` | partial: `books/facets` (3.5 inline values) / `books/facets/{name}` (3.6) | 3.3.0 | 3-level fallback (PR 3, done); language labels rebuilt on device |
 | `GET app/notebook/books` | page `GET notebook` and group by `bookId` | 3.0.0 | `notebook/books` is capped at 50, no authors or cover |
 | `GET app/notebook/books/{id}/entries` | `GET notebook?bookId={id}` | 3.0.0 | entries carry `bookTitle`/`primaryBookType` |
 

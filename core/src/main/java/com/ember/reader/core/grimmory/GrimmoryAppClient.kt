@@ -260,6 +260,11 @@ class GrimmoryAppClient @Inject constructor(
         response.body<List<GrimmoryAppMagicShelf>>()
     }
 
+    /**
+     * A page of series. The deprecated `app/series` is still the only source of a series'
+     * read count, total and covers, so it is asked first; on a server without it, series
+     * come from the series facet (3.6.0+), with names and book counts only.
+     */
     suspend fun getSeries(
         baseUrl: String,
         serverId: Long,
@@ -269,20 +274,34 @@ class GrimmoryAppClient @Inject constructor(
         dir: String = "asc",
         libraryId: Long? = null,
         search: String? = null
-    ): Result<GrimmoryAppPage<GrimmoryAppSeries>> =
-        tokenManager.withAuth(baseUrl, serverId) { token ->
-            val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/series") {
-                header("Authorization", "Bearer $token")
-                parameter("page", page)
-                parameter("size", size)
-                parameter("sort", sort)
-                parameter("dir", dir)
-                libraryId?.let { parameter("libraryId", it) }
-                search?.let { parameter("search", it) }
+    ): Result<GrimmoryAppPage<GrimmoryAppSeries>> = endpointFallback.run(
+        serverId = serverId,
+        feature = GrimmoryFeature.APP_SERIES,
+        modern = {
+            tokenManager.withAuth(baseUrl, serverId) { token ->
+                val path = "/api/v1/app/series"
+                val response = httpClient.get("${serverOrigin(baseUrl)}$path") {
+                    header("Authorization", "Bearer $token")
+                    parameter("page", page)
+                    parameter("size", size)
+                    parameter("sort", sort)
+                    parameter("dir", dir)
+                    libraryId?.let { parameter("libraryId", it) }
+                    search?.let { parameter("search", it) }
+                }
+                if (!response.status.isSuccess()) throw GrimmoryHttpException(response.status.value, "Get series failed: ${response.status}")
+                requireApiResponse(response, path)
+                response.body<GrimmoryAppPage<GrimmoryAppSeries>>()
             }
-            if (!response.status.isSuccess()) throw GrimmoryHttpException(response.status.value, "Get series failed: ${response.status}")
-            response.body<GrimmoryAppPage<GrimmoryAppSeries>>()
-        }
+        },
+        legacy = {
+            tokenManager.withAuth(baseUrl, serverId) { token ->
+                val scope = listOfNotNull(libraryId?.let { "library:$it" })
+                val values = facetValues(baseUrl, token, "series", scope)
+                pageOf(seriesFromFacet(values, sort, search), page, size)
+            }
+        },
+    )
 
     suspend fun getSeriesBooks(
         baseUrl: String,
@@ -365,21 +384,95 @@ class GrimmoryAppClient @Inject constructor(
         },
     )
 
+    /**
+     * Authors and languages to filter a book list by, with book counts, within the library,
+     * shelf or magic shelf given:
+     * - 3.6.0+: `GET /books/facets/{author,language}`, paged;
+     * - 3.3.0–3.5.x: `GET /books/facets`, values inline (at most 100 per facet);
+     * - older: the deprecated `GET /app/filter-options`.
+     */
     suspend fun getFilterOptions(
         baseUrl: String,
         serverId: Long,
         libraryId: Long? = null,
         shelfId: Long? = null,
         magicShelfId: Long? = null
-    ): Result<GrimmoryAppFilterOptions> = tokenManager.withAuth(baseUrl, serverId) { token ->
-        val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/filter-options") {
+    ): Result<GrimmoryAppFilterOptions> {
+        val scope = listOfNotNull(
+            libraryId?.let { "library:$it" },
+            shelfId?.let { "shelf:$it" },
+            magicShelfId?.let { "shelf:magic:$it" },
+        )
+        return endpointFallback.run(
+            serverId = serverId,
+            feature = GrimmoryFeature.FACETS_BY_NAME,
+            modern = {
+                tokenManager.withAuth(baseUrl, serverId) { token ->
+                    filterOptionsOf(
+                        authors = facetValues(baseUrl, token, "author", scope),
+                        languages = facetValues(baseUrl, token, "language", scope),
+                    )
+                }
+            },
+            legacy = {
+                endpointFallback.run(
+                    serverId = serverId,
+                    feature = GrimmoryFeature.BROWSE_BOOKS,
+                    modern = {
+                        tokenManager.withAuth(baseUrl, serverId) { token ->
+                            val groups = getFacetGroups(baseUrl, token, "/api/v1/books/facets", scope)
+                            filterOptionsOf(authors = groups.valuesOf("author"), languages = groups.valuesOf("language"))
+                        }
+                    },
+                    legacy = {
+                        tokenManager.withAuth(baseUrl, serverId) { token ->
+                            // legacy: Grimmory < 3.3.0
+                            val response = httpClient.get("${serverOrigin(baseUrl)}/api/v1/app/filter-options") {
+                                header("Authorization", "Bearer $token")
+                                libraryId?.let { parameter("libraryId", it) }
+                                shelfId?.let { parameter("shelfId", it) }
+                                magicShelfId?.let { parameter("magicShelfId", it) }
+                            }
+                            if (!response.status.isSuccess()) throw GrimmoryHttpException(response.status.value, "Get filter options failed: ${response.status}")
+                            response.body<GrimmoryAppFilterOptions>()
+                        }
+                    },
+                )
+            },
+        )
+    }
+
+    private suspend fun getFacetGroups(
+        baseUrl: String,
+        token: String,
+        path: String,
+        scope: List<String>,
+        page: Int? = null,
+    ): GrimmoryFacetGroups {
+        val response = httpClient.get("${serverOrigin(baseUrl)}$path") {
             header("Authorization", "Bearer $token")
-            libraryId?.let { parameter("libraryId", it) }
-            shelfId?.let { parameter("shelfId", it) }
-            magicShelfId?.let { parameter("magicShelfId", it) }
+            parameter("facet_logic", "or")
+            facetParameters(scope).forEach { parameter("facet", it) }
+            page?.let {
+                parameter("page", it)
+                parameter("size", GRIMMORY_MAX_PAGE_SIZE)
+            }
         }
-        if (!response.status.isSuccess()) throw GrimmoryHttpException(response.status.value, "Get filter options failed: ${response.status}")
-        response.body<GrimmoryAppFilterOptions>()
+        if (!response.status.isSuccess()) throw GrimmoryHttpException(response.status.value, "Get facets failed: ${response.status}")
+        requireApiResponse(response, path)
+        return response.body()
+    }
+
+    /** Every value of facet [name] (3.6.0+), a page at a time, up to [MAX_FACET_PAGES] pages. */
+    private suspend fun facetValues(baseUrl: String, token: String, name: String, scope: List<String>): List<GrimmoryFacetValue> {
+        val values = mutableListOf<GrimmoryFacetValue>()
+        var page = 0
+        do {
+            val groups = getFacetGroups(baseUrl, token, "/api/v1/books/facets/$name", scope, page)
+            values += groups.valuesOf(name)
+            page++
+        } while (groups.hasNext && page < MAX_FACET_PAGES)
+        return values
     }
 
     /**
@@ -416,6 +509,9 @@ class GrimmoryAppClient @Inject constructor(
 
     private companion object {
         const val RECENTLY_ADDED_DAYS = 30L
+
+        /** A stop for facet paging: 100 values a page, so up to 2,000 authors or series. */
+        const val MAX_FACET_PAGES = 20
 
         fun parseInstantOrNull(value: String): java.time.Instant? =
             runCatching { java.time.Instant.parse(value) }.getOrNull()

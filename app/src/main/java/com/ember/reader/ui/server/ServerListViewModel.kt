@@ -101,9 +101,11 @@ class ServerListViewModel @Inject constructor(
     }
 
     private suspend fun loadGrimmoryStats(server: Server) {
-        val currentYear = java.time.Year.now().value
-        val currentWeek = java.time.LocalDate.now()
-            .get(java.time.temporal.WeekFields.ISO.weekOfWeekBasedYear())
+        // The ISO week and the year it belongs to, which around New Year can differ from
+        // the calendar year (2027-01-01 is in week 53 of 2026).
+        val today = java.time.LocalDate.now()
+        val currentYear = today.get(java.time.temporal.WeekFields.ISO.weekBasedYear())
+        val currentWeek = today.get(java.time.temporal.WeekFields.ISO.weekOfWeekBasedYear())
 
         coroutineScope {
             val streakDeferred = async {

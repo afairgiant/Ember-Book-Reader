@@ -113,3 +113,26 @@ Primary: keep `app/series` (it's the only source of `booksRead`, `seriesTotal` a
 - `app/series` survives its removal in degraded form.
 - No deprecated path is used outside a commented legacy branch.
 - The upstream issue is filed.
+
+---
+
+## Outcome (2026-12-20)
+
+Done on `refactor/grimmory-facets-series` (stacked on #110). Checked on a phone against Grimmory 3.6+:
+
+- **Filter options.** Opening My Library calls `books/facets/author` and `books/facets/language` with
+  `facet=library:1`. The sheet lists the authors with counts scoped to the library (Howard Pyle 1, not his
+  2 overall) and "English (7)", named on the device from the `en` code. Picking Bram Stoker sends
+  `facet=author:bram stoker` and shows Dracula alone.
+- **Series.** Still read from `app/series` first, as intended: Gothic Classics, 2 books. The facet fallback
+  can't be reached on a real server yet (3.6 and 3.7 both still have `app/series`); it is unit-tested.
+
+Changes from the plan:
+- **No "degraded" flag in the UI.** The cover stack already shows a placeholder when a series has no cover
+  books. The two sorts the facet can't do ("Most Read", "Recent") fall back to sorting by name.
+- **`GrimmoryFeature.availability`** replaces `since`: `APP_SERIES` is an endpoint that will be *removed*.
+- **Cleanup check:** every remaining deprecated path sits in a fallback. The optional source-scanning
+  test was skipped.
+- **Also fixed:** the `FileMoveRequest.bookIds` comment, which PR 1's step 5 listed.
+- **Not done (needs the user):** the upstream issue asking Grimmory for a series summary endpoint to
+  replace `app/series`.

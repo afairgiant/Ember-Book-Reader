@@ -29,9 +29,9 @@ data class GrimmoryLibraryPath(
 )
 
 /**
- * Request body for POST /api/v1/files/move. Each item in [moves] must reference a
- * book ID that also appears in [bookIds]; Grimmory uses the set for validation and
- * the list for per-book destination routing.
+ * Request body for POST /api/v1/files/move: [moves] routes each book to its destination.
+ * Grimmory before 3.6.0 also wants every moved book's ID in [bookIds] (it validates
+ * against that set); 3.6.0 dropped the field and ignores it, so it is still sent.
  */
 @Serializable
 data class FileMoveRequest(

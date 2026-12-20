@@ -64,12 +64,9 @@ fun TimelineSection(
             )
 
             IconButton(onClick = {
-                if (currentWeek > 1) {
-                    currentWeek--
-                } else {
-                    currentYear--
-                    currentWeek = 52
-                }
+                val (year, week) = isoWeekShift(currentYear, currentWeek, -1)
+                currentYear = year
+                currentWeek = week
                 onLoadTimeline(currentYear, currentWeek)
             }) {
                 Icon(
@@ -88,12 +85,9 @@ fun TimelineSection(
                 val maxWeek = today.get(weekFields.weekOfWeekBasedYear())
                 val maxYear = today.get(weekFields.weekBasedYear())
                 if (currentYear < maxYear || (currentYear == maxYear && currentWeek < maxWeek)) {
-                    if (currentWeek < 52) {
-                        currentWeek++
-                    } else {
-                        currentYear++
-                        currentWeek = 1
-                    }
+                    val (year, week) = isoWeekShift(currentYear, currentWeek, 1)
+                    currentYear = year
+                    currentWeek = week
                     onLoadTimeline(currentYear, currentWeek)
                 }
             }) {
@@ -174,9 +168,21 @@ private val TIMELINE_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d
 private val TIMELINE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
+ * The ISO week [weeks] weeks from week [week] of week-based year [year], as (year, week).
+ * Years have 52 or 53 ISO weeks (2026 has 53), so this steps by date rather than by number.
+ */
+internal fun isoWeekShift(year: Int, week: Int, weeks: Long): Pair<Int, Int> {
+    val monday = LocalDate.of(year, 1, 4)
+        .with(WeekFields.ISO.weekOfWeekBasedYear(), week.toLong())
+        .with(WeekFields.ISO.dayOfWeek(), 1)
+        .plusWeeks(weeks)
+    return monday.get(WeekFields.ISO.weekBasedYear()) to monday.get(WeekFields.ISO.weekOfWeekBasedYear())
+}
+
+/**
  * When a stretch of reading ran, from the two timestamps Grimmory gives for it: a day and
- * its hours when both fall on one day, otherwise the two days. The timestamps carry no
- * zone and are shown as written. Anything unreadable is shown as it came.
+ * its hours when both fall on one day, otherwise the two days. The timestamps are local
+ * date-times (the client converts Grimmory 3.6+'s instants) and are shown as written. Anything unreadable is shown as it came.
  */
 internal fun timelineSpan(start: String, end: String): String {
     val from = runCatching { LocalDateTime.parse(start) }.getOrNull()
