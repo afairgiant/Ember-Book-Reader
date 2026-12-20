@@ -8,13 +8,22 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import timber.log.Timber
 
-/** A group of Grimmory endpoints that older servers lack. */
-enum class GrimmoryFeature(val since: String) {
+/** A group of Grimmory endpoints that some servers lack; [availability] is for the log. */
+enum class GrimmoryFeature(val availability: String) {
     /** `GET /api/v1/books/page` in browse mode (sort, facets, query). */
-    BROWSE_BOOKS("3.3.0"),
+    BROWSE_BOOKS("added in 3.3.0"),
 
     /** `GET /api/v1/stats/reading/...`, which replaces the deprecated `/user-stats`. */
-    STATS_V2("3.6.0"),
+    STATS_V2("added in 3.6.0"),
+
+    /** `GET /api/v1/books/facets/{name}`: one facet's values, paged and searchable. */
+    FACETS_BY_NAME("added in 3.6.0"),
+
+    /**
+     * The deprecated `GET /api/v1/app/series`, the only source of a series' read count,
+     * total and covers. Used first, with the series facet as the fallback once it's gone.
+     */
+    APP_SERIES("deprecated in 3.6.0, to be removed"),
 }
 
 /**
@@ -61,7 +70,7 @@ class GrimmoryEndpointFallback @Inject constructor() {
         val result = modern()
         val error = result.exceptionOrNull()
         if (error is GrimmoryEndpointMissingException || (error is GrimmoryHttpException && error.statusCode == 404)) {
-            Timber.i("Grimmory server $serverId lacks $feature (added in ${feature.since}); using the older endpoint")
+            Timber.i("Grimmory server $serverId lacks $feature (${feature.availability}); using the other endpoint")
             unsupported += serverId to feature
             return legacy()
         }

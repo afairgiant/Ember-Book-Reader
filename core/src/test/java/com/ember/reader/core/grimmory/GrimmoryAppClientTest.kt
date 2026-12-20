@@ -414,6 +414,137 @@ class GrimmoryAppClientTest {
     }
 
     @Nested
+    inner class FilterOptions {
+
+        /** A 3.6 `/books/facets/{name}` page: [values] as (value, count), a `next` link if [next]. */
+        private fun facetPage(key: String, values: List<Pair<String, Int>>, next: Boolean = false): String {
+            val links = values.joinToString(",") { (v, n) ->
+                """{"rel":"facet","href":"x","type":"application/json","title":"$v","value":"$v","properties":{"numberOfItems":$n}}"""
+            }
+            val top = if (next) """[{"rel":"self","href":"x"},{"rel":"next","href":"y"}]""" else """[{"rel":"self","href":"x"}]"""
+            return """{"links":$top,"facets":[{"metadata":{"rel":"facet","key":"$key","title":"T"},"links":[$links]}]}"""
+        }
+
+        @Test
+        fun `on 3_6 pages through the author and language facets, scoped to the library`() = runTest {
+            val requests = mutableListOf<io.ktor.client.request.HttpRequestData>()
+            val client = createClient(
+                MockEngine { request ->
+                    requests += request
+                    when (request.url.encodedPath) {
+                        "/api/v1/books/facets/author" ->
+                            if (request.url.parameters["page"] == "0") {
+                                jsonResponse(facetPage("author", listOf("Bram Stoker" to 2), next = true))
+                            } else {
+                                jsonResponse(facetPage("author", listOf("Mary Shelley" to 1)))
+                            }
+                        "/api/v1/books/facets/language" -> jsonResponse(facetPage("language", listOf("en" to 3)))
+                        else -> webPageResponse()
+                    }
+                }
+            )
+
+            val options = client.getFilterOptions(baseUrl, serverId, libraryId = 1L).getOrThrow()
+
+            assertEquals(listOf("Bram Stoker" to 2, "Mary Shelley" to 1), options.authors.map { it.name to it.count })
+            assertEquals("en", options.languages.single().code)
+            assertEquals(java.util.Locale("en").getDisplayLanguage(java.util.Locale.getDefault()), options.languages.single().label)
+            assertEquals(listOf("0", "1", "0"), requests.map { it.url.parameters["page"] })
+            assertTrue(requests.all { it.url.parameters.getAll("facet") == listOf("library:1") })
+        }
+
+        @Test
+        fun `on 3_3 to 3_5 reads the inline values of the facets endpoint`() = runTest {
+            val paths = mutableListOf<String>()
+            val client = createClient(
+                MockEngine { request ->
+                    paths += request.url.encodedPath
+                    if (request.url.encodedPath == "/api/v1/books/facets") {
+                        jsonResponse(
+                            """{"links":[{"rel":"self","href":"x"}],"facets":[""" +
+                                """{"metadata":{"rel":"sort","key":"sort","title":"Sort"},"links":[{"rel":"sort","href":"x","title":"title ascending","value":"title"}]},""" +
+                                """{"metadata":{"rel":"facet","key":"author","title":"Author"},"links":[{"rel":["self","facet"],"href":"x","title":"Jane Austen","value":"Jane Austen","properties":{"numberOfItems":1}}]},""" +
+                                """{"metadata":{"rel":"facet","key":"language","title":"Language"},"links":[{"rel":"facet","href":"x","title":"en","value":"en","properties":{"numberOfItems":4}}]}]}"""
+                        )
+                    } else {
+                        webPageResponse()
+                    }
+                }
+            )
+
+            val options = client.getFilterOptions(baseUrl, serverId, magicShelfId = 5L).getOrThrow()
+
+            assertEquals(listOf("Jane Austen"), options.authors.map { it.name })
+            assertEquals(listOf("en" to 4), options.languages.map { it.code to it.count })
+            assertEquals(listOf("/api/v1/books/facets/author", "/api/v1/books/facets"), paths)
+        }
+
+        @Test
+        fun `before 3_3 asks the app endpoint`() = runTest {
+            val paths = mutableListOf<String>()
+            val client = createClient(
+                MockEngine { request ->
+                    paths += request.url.encodedPath
+                    if (request.url.encodedPath == "/api/v1/app/filter-options") {
+                        jsonResponse("""{"authors":[{"name":"A","count":1}],"languages":[{"code":"en","label":"English","count":1}]}""")
+                    } else {
+                        webPageResponse()
+                    }
+                }
+            )
+
+            val options = client.getFilterOptions(baseUrl, serverId, shelfId = 2L).getOrThrow()
+
+            assertEquals("English", options.languages.single().label)
+            assertEquals(listOf("/api/v1/books/facets/author", "/api/v1/books/facets", "/api/v1/app/filter-options"), paths)
+        }
+    }
+
+    @Nested
+    inner class Series {
+
+        @Test
+        fun `asks the app series endpoint first`() = runTest {
+            var path: String? = null
+            val client = createClient(
+                MockEngine { request ->
+                    path = request.url.encodedPath
+                    jsonResponse("""{"content":[{"seriesName":"Gothic Classics","bookCount":2,"booksRead":1}],"totalElements":1,"totalPages":1,"page":0}""")
+                }
+            )
+
+            val page = client.getSeries(baseUrl, serverId).getOrThrow()
+
+            assertEquals("/api/v1/app/series", path)
+            assertEquals(1, page.content.single().booksRead)
+        }
+
+        @Test
+        fun `once the app endpoint is gone, lists series from the series facet`() = runTest {
+            val client = createClient(
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/api/v1/books/facets/series" -> jsonResponse(
+                            """{"links":[{"rel":"self","href":"x"}],"facets":[{"metadata":{"key":"series"},"links":[""" +
+                                """{"rel":"facet","value":"Witcher","properties":{"numberOfItems":2}},""" +
+                                """{"rel":"facet","value":"Gothic Classics","properties":{"numberOfItems":5}}]}]}"""
+                        )
+                        else -> webPageResponse()
+                    }
+                }
+            )
+
+            val byName = client.getSeries(baseUrl, serverId, sort = "name").getOrThrow()
+            val bySize = client.getSeries(baseUrl, serverId, sort = "bookcount").getOrThrow()
+
+            assertEquals(listOf("Gothic Classics", "Witcher"), byName.content.map { it.seriesName })
+            assertEquals(listOf(5, 2), bySize.content.map { it.bookCount })
+            assertEquals(0, byName.content.first().booksRead)
+            assertTrue(byName.content.first().coverBooks.isEmpty())
+        }
+    }
+
+    @Nested
     inner class CoverUrls {
 
         @Test

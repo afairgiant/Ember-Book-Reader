@@ -4,7 +4,7 @@ Reverse-engineered from Grimmory source (Spring Boot / Java 25) at tag **v3.0.0*
 Base URL: `http(s)://<server>:<port>` (default port 6060).
 
 > **v3.6.0 changes that affect Ember** (full mapping and plan: `docs/grimmory-3.6-migration/`):
-> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` and `app/filter-options` (no full replacement yet), and on servers before 3.3.0 the book lists (fallback when the endpoint is missing). Stats come from [`/api/v1/stats/reading`](#reading-stats-apiv1statsreading-v360) (when missing, `/user-stats`).
+> - Every `/api/v1/app/...` controller and `/api/v1/user-stats/...` is `@Deprecated(since="3.6.0", forRemoval = true)`. They still work in 3.6.0. Ember now reads books, progress, status, shelves, magic shelves, authors and notebook from the native endpoints; see [Browsing Books](#browsing-books-apiv1bookspage). Still on the app API: `app/series` (no full replacement yet; asked first, the series facet when it's gone), and on servers before 3.3.0 the book lists and filter options (fallback when the endpoint is missing). Stats come from [`/api/v1/stats/reading`](#reading-stats-apiv1statsreading-v360) (when missing, `/user-stats`).
 > - Access tokens carry `scope: "api"` and refresh tokens are looked up by JWT ID. An access token from before the upgrade is rejected (401), but on a device the refresh then succeeded, so Ember carried on without a new sign-in.
 > - `PATCH /api/koreader/users/me/sync-progress-with-grimmory` / `-booklore` are gone: a kosync push always updates the native EPUB progress (xpointer → CFI; a Readium locator fails that conversion harmlessly).
 > - `FileMoveRequest` drops `bookIds` (Ember still sends it for older servers; unknown fields are ignored).
@@ -252,10 +252,12 @@ How Ember maps the deprecated app endpoints:
 | `GET app/shelves/magic` | `GET /api/magic-shelves` (no `/v1`; `isPublic`, not `publicShelf`) | 3.0.0 |
 | `GET app/authors` | `GET authors` (full list; `authors/page` is 3.6-only) | 3.0.0 |
 | `GET app/notebook/books` + `…/entries` | `GET notebook/export` (every entry, newest first) | 3.0.0 |
+| `GET app/filter-options` | `GET books/facets/author` and `…/language` (paged, `next` link) on 3.6.0+; `GET books/facets` (values inline, at most 100 each) on 3.3.0–3.5.x; the app endpoint before. Scoped by `facet=library:{id}` / `shelf:{id}` / `shelf:magic:{id}`. Facets carry only a language code; Ember names it on the device. | 3.3.0 |
+| `GET app/series` | **Kept first** (the only source of read counts, totals and covers). If it's gone: `GET books/facets/series` (3.6.0+), names and book counts only, sorted on the device by name or size. | — |
 
 ## Mobile App API (`/api/v1/app/`)
 
-> **Deprecated in v3.6.0, for removal.** Ember only calls `app/series` and `app/filter-options` here, plus the book lists on servers before 3.3.0. See [Browsing Books](#browsing-books-apiv1bookspage).
+> **Deprecated in v3.6.0, for removal.** Ember only calls `app/series` here, plus the book lists and `app/filter-options` on servers before 3.3.0. See [Browsing Books](#browsing-books-apiv1bookspage).
 
 Lightweight endpoints for mobile clients. All require JWT auth.
 
