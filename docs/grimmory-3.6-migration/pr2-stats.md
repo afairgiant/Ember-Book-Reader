@@ -115,3 +115,29 @@ Each function keeps its signature and return type. Each row below is one checkbo
 - `/user-stats` is only reached through the legacy branches.
 - The three unused stats calls are deleted.
 - The week bug is fixed and tested.
+
+---
+
+## Outcome (2026-12-20)
+
+Done on `refactor/grimmory-stats-v2` (stacked on #109). Checked on a phone against both kinds of server:
+
+- **Grimmory 3.6+** (the test server once really upgraded): every stats call goes to `/api/v1/stats/reading/*`
+  with the phone's zone. The screen showed what `/user-stats` had shown before the upgrade:
+  - streak 0, longest 1, 1 reading day, and the same calendar square;
+  - session patterns: Wednesday 8a–12p;
+  - peak hours 09:00 4m and 10:00 5m; Wednesday 10m;
+  - status counts;
+  - genres, with no "N books" label;
+  - week 45 timeline: Nov 4, 09:55–10:00, matching the recent sessions list.
+
+  The server list's quick stats use `days` and `week` too.
+- **Before 3.6** (the same server before its upgrade): the stats endpoints answer with Grimmory's web page.
+  Ember logs "lacks STATS_V2" once and every section loads from `/user-stats`. This exposed that a missing
+  endpoint is a 200 HTML page, not a 404; that fix went into #109.
+
+Changes from the plan:
+- Stats failures are now logged (`Grimmory: reading stats failed`). The stats screen swallows them.
+- The timeline's week arrows assumed 52 weeks a year; they step by date now (`isoWeekShift`; 2026 has 53).
+- After the server upgrade the refresh token kept working (401, refresh, 200): no new sign-in was needed.
+  Earlier notes said 3.6 forces one; that was wrong for this upgrade.

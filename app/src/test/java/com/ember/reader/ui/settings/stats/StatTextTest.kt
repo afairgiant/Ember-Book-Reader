@@ -29,4 +29,13 @@ class StatTextTest {
         assertEquals("0 sessions", countOf(0, "session"))
         assertEquals("3 sessions", countOf(3, "session"))
     }
+
+    @Test
+    fun `week steps cross a 53-week year`() {
+        assertEquals(2026 to 53, isoWeekShift(2027, 1, -1))
+        assertEquals(2027 to 1, isoWeekShift(2026, 53, 1))
+        assertEquals(2026 to 52, isoWeekShift(2026, 53, -1))
+        assertEquals(2025 to 52, isoWeekShift(2026, 1, -1))
+        assertEquals(2026 to 51, isoWeekShift(2026, 50, 1))
+    }
 }

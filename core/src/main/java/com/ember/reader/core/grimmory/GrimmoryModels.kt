@@ -322,12 +322,6 @@ data class GrimmoryStreakDay(
 )
 
 @Serializable
-data class GrimmoryDateCount(
-    val date: String,
-    val count: Int
-)
-
-@Serializable
 data class GrimmoryPeakHour(
     val hourOfDay: Int,
     val sessionCount: Int,
@@ -372,7 +366,8 @@ data class GrimmoryStatusEntry(
 @Serializable
 data class GrimmoryGenreStat(
     val genre: String,
-    val bookCount: Int,
+    /** Books in the genre the user has read; null from Grimmory 3.6+, which doesn't count them. */
+    val bookCount: Int? = null,
     val totalSessions: Int,
     val totalDurationSeconds: Long,
     val averageSessionsPerBook: Double
@@ -387,22 +382,6 @@ data class GrimmoryTimelineEntry(
     val endDate: String,
     val totalSessions: Int,
     val totalDurationSeconds: Long
-)
-
-@Serializable
-data class GrimmoryPageTurnerScore(
-    val bookId: Long,
-    val bookTitle: String,
-    val categories: List<String> = emptyList(),
-    /** Null when the book's metadata has no page count. */
-    val pageCount: Int? = null,
-    val personalRating: Int? = null,
-    val gripScore: Int,
-    val totalSessions: Int,
-    val avgSessionDurationSeconds: Double,
-    val sessionAcceleration: Double,
-    val gapReduction: Double,
-    val finishBurst: Boolean
 )
 
 @Serializable
