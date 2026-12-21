@@ -174,13 +174,14 @@ be read off a screenshot. Any PDF tool can make one; import it in Ember (Library
 - **Audiobook:** play, pause, skip, the sleep timer (Media3 session command), Up Next.
 - **Library and Grimmory:** browse, filters, search, book detail, stats, notebook.
 
-## Already broken (not part of this migration, but in the way)
+## Lint and CI (fixed after the migration)
 
-- `lintDebug` fails on `master` (3 errors):
-  - `WrongConstant` at `AudiobookPlaybackService.kt:226` (`SessionResult.RESULT_ERROR_NOT_SUPPORTED`;
-    lint wants a `SessionError` code);
-  - `UseAppTint`, twice, in `res/layout/widget_continue_reading.xml`.
-- CI runs lint and unit tests with `continue-on-error: true`, so only `assembleDebug` can fail a run.
-  Decide whether to make lint and tests gating once lint is clean.
-- On Windows, `MigrationsTest` is skipped (since #113): androidx.sqlite's `SupportSQLiteDriver` checks paths
-  with `/`. It runs on Linux CI.
+- The 3 old lint errors are gone:
+  - `AudiobookPlaybackService` uses `SessionError.ERROR_NOT_SUPPORTED`, the same value under Media3's
+    current name.
+  - The widget layout keeps `android:tint`, with `tools:ignore="UseAppTint"`. Lint's `app:tint` is
+    AppCompat's, and does nothing in a home-screen widget (RemoteViews).
+- CI now fails on lint errors and unit-test failures, as well as on the build. Each check still runs
+  after an earlier one fails.
+- On Windows, `MigrationsTest` is still skipped (androidx.sqlite's `SupportSQLiteDriver` checks paths
+  with `/`). It runs, and now counts, on Linux CI.

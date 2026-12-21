@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.ember.reader.core.coroutine.ApplicationScope
 import com.ember.reader.core.repository.AppPreferencesRepository
@@ -223,7 +224,7 @@ class AudiobookPlaybackService : MediaSessionService() {
                 SleepTimer.SET_COMMAND.customAction -> setSleepTimer(SleepTimer.fromBundle(args))
                 SkipCommands.BACK.customAction -> session.player.seekBack()
                 SkipCommands.FORWARD.customAction -> session.player.seekForward()
-                else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
