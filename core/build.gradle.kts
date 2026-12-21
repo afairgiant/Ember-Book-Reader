@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -9,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.ember.reader.core"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
@@ -35,7 +34,7 @@ android {
 
     sourceSets {
         getByName("test") {
-            assets.srcDirs("$projectDir/schemas")
+            assets.directories += "$projectDir/schemas"
         }
     }
 
@@ -98,6 +97,7 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
     testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.junit4)
     testImplementation(libs.mockk)

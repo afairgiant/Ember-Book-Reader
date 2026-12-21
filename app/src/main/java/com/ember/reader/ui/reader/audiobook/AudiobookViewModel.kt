@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ember.reader.core.coroutine.ApplicationScope
@@ -225,6 +226,8 @@ class AudiobookViewModel @Inject constructor(
         if (playing != bookId) viewModelScope.launch { show(playing) }
     }
 
+    // Media3 marks sessionExtras unstable. AndroidX's OptIn, not Kotlin's (used above), covers it.
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun connectToService(loaded: LoadedAudiobook) {
         val sessionToken =
             SessionToken(context, ComponentName(context, AudiobookPlaybackService::class.java))

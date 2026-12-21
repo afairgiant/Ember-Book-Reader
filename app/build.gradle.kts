@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
@@ -30,6 +29,17 @@ fun gitVersionCode(): Int {
     }
 }
 
+// APKs are named ember-<version>.apk; the release workflow publishes them under that name.
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            (output as? com.android.build.api.variant.impl.VariantOutputImpl)
+                ?.outputFileName
+                ?.set(output.versionName.map { "ember-$it.apk" })
+        }
+    }
+}
+
 // Libraries bundled as files rather than Gradle dependencies are listed by hand in this folder.
 aboutLibraries {
     configPath = "config/aboutlibraries"
@@ -37,7 +47,7 @@ aboutLibraries {
 
 android {
     namespace = "com.ember.reader"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "app.ember.reader"
@@ -75,13 +85,6 @@ android {
         }
         debug {
             isDebuggable = true
-        }
-    }
-
-    applicationVariants.all {
-        outputs.all {
-            val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output.outputFileName = "ember-$versionName.apk"
         }
     }
 
@@ -186,6 +189,7 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
     testImplementation(libs.coroutines.test)

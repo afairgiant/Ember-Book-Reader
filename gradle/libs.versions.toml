@@ -1,10 +1,10 @@
 [versions]
-agp = "8.13.2"
+agp = "9.5.3"
 kotlin = "2.3.21"
 ksp = "2.3.16"
 compose-bom = "2024.12.01"
 compose-compiler = "1.5.15"
-hilt = "2.58"
+hilt = "2.61"
 room = "2.8.4"
 ktor = "3.0.3"
 coil = "2.7.0"
@@ -26,7 +26,7 @@ activity-compose = "1.9.3"
 serialization = "1.11.0"
 timber = "5.0.1"
 media3 = "1.5.1"
-desugar-jdk-libs = "2.1.4"
+desugar-jdk-libs = "2.1.5"
 aboutlibraries = "11.6.3"
 paging = "3.3.6"
 
@@ -34,6 +34,8 @@ paging = "3.3.6"
 junit = "5.10.3"
 junit4 = "4.13.2"
 junit-vintage = "5.10.3"
+# The JUnit Platform release that goes with JUnit 5.10.3; Gradle 9 needs the launcher declared.
+junit-platform = "1.10.3"
 mockk = "1.13.13"
 turbine = "1.2.0"
 core-testing = "2.2.0"
@@ -143,6 +145,7 @@ timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 
 # Testing
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
 junit-vintage-engine = { module = "org.junit.vintage:junit-vintage-engine", version.ref = "junit-vintage" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
@@ -157,7 +160,6 @@ androidx-test-core = { module = "androidx.test:core", version.ref = "androidx-te
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

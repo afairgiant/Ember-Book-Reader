@@ -1,6 +1,6 @@
-# Migration plan: AGP 9.1 and Readium 3.4.0
+# Migration plan: AGP 9 and Readium 3.4.0
 
-Status: **planned**, to be done after the Grimmory 3.6 work (`docs/grimmory-3.6-migration/`).
+Status: steps 1 and 2 **done** (#113; AGP 9.5.3); step 3, Readium 3.4.0, **next**.
 Written 2026-12-20 from what was found while trying to upgrade Readium for one bug.
 
 ## Why
@@ -18,10 +18,10 @@ Readium 3.4.0 can't be dropped in, though. It pulls the build forward:
 
 | Readium 3.4.0 needs | Because | Ember on `master` (2026-12-20) |
 |---|---|---|
-| Kotlin compiler that reads 2.4 metadata (2.3+) | Readium is built with Kotlin 2.4 | 2.1.0. **2.3.21 in #113** |
-| compileSdk 37 | `readium-navigator-media-*` AAR metadata | 36 |
-| `desugar_jdk_libs` 2.1.5+ | same | 2.1.4 |
-| **AGP 9.1+** | it brings androidx `core` 1.19 and `lifecycle` 2.11, whose AAR metadata require AGP 9.1 | **8.13.2** |
+| Kotlin compiler that reads 2.4 metadata (2.3+) | Readium is built with Kotlin 2.4 | 2.1.0 → **2.3.21** (#113) |
+| compileSdk 37 | `readium-navigator-media-*` AAR metadata | 36 → **37** (step 2) |
+| `desugar_jdk_libs` 2.1.5+ | same | 2.1.4 → **2.1.5** (step 2) |
+| **AGP 9.1+** | it brings androidx `core` 1.19 and `lifecycle` 2.11, whose AAR metadata require AGP 9.1 | 8.13.2 → **9.5.3** (step 2) |
 | minSdk 24 | Readium | 28 (fine) |
 
 AGP 9 then unlocks the rest:
@@ -30,42 +30,41 @@ AGP 9 then unlocks the rest:
 
 ## Order
 
-1. **#113: Kotlin 2.3.21, KSP 2.3.16 (KSP2), Hilt 2.58, Room 2.8.4, serialization 1.11.0.** Done; it
-   only needs to merge.
-2. **AGP 9.1 migration** (its own PR; build only, no behaviour change).
+1. **#113: Kotlin 2.3.21, KSP 2.3.16 (KSP2), Hilt 2.58, Room 2.8.4, serialization 1.11.0.** Merged.
+2. **AGP 9 migration** (its own PR; build only, no behaviour change). Done: AGP 9.5.3, see below.
 3. **Readium 3.4.0** (its own PR), including the PDF changes below.
 
 Each step: unit tests, `assembleDebug` and `assembleRelease` (R8), and a device pass (below).
 
-## Step 2: AGP 9.1
+## Step 2: AGP 9 (done)
 
-Check against the AGP 9.0 and 9.1 release notes and migration guide when doing it. Known or likely:
+Went to the newest stable AGP, **9.5.3**, rather than 9.1: same work, and nothing to redo later. What it took:
 
-- [ ] **AGP 9.1.x**, and the **Gradle** version it requires (Ember is on Gradle 8.13).
-- [ ] **Built-in Kotlin.** AGP 9 compiles Kotlin itself.
-  - Remove `org.jetbrains.kotlin.android` from both modules and from `[plugins]` in `libs.versions.toml`.
-  - Keep the Compose and serialization compiler plugins (`kotlin.plugin.compose`,
-    `kotlin.plugin.serialization`), aligned with the Kotlin version AGP uses.
-  - `kotlin { compilerOptions { jvmTarget } }` (added in #113) may move or become unnecessary.
-- [ ] **DSL changes** in `app/build.gradle.kts` and `core/build.gradle.kts`:
-  - `android { … }` blocks deprecated in 8.x that are removed in 9;
-  - `buildFeatures` defaults (e.g. `buildConfig`, `resValues`);
-  - `testOptions`, `packaging`, `lint`, `signingConfigs`.
-- [ ] **Hilt 2.61** (needs AGP 9), with **Kotlin 2.4.x** and a KSP version supporting it.
-- [ ] **compileSdk 37** and **desugar_jdk_libs 2.1.5** can land here, so step 3 is only Readium. Keep
-      **targetSdk 36** unless targeting 37 is wanted separately (that changes runtime behaviour).
-      SDK Platform 37 installs itself when its license is accepted.
-- [ ] **Other plugins:**
-  - `org.jlleitschuh.gradle.ktlint` 12.1.2;
-  - `com.mikepenz.aboutlibraries` 11.6.3;
-  - `androidx.room`.
-
-  Check each against AGP 9 and Gradle; bump them as needed.
-- [ ] **Lint.** `lintDebug` already fails on `master` with 3 errors (see "Already broken" below); AGP 9's
-      lint may add more.
-- [ ] **CI** (`.github/workflows/ci.yml`): setup-java 17 may need 21 for AGP 9 / Gradle 9.
-- [ ] **Release** (`.github/workflows/release.yml`): the same JDK, `assembleRelease bundleRelease` with
-      its `-x lint… -x test…` flags.
+- [x] **AGP 9.5.3 and Gradle 9.6.0**, the minimum for AGP 9.5. AGP 9.5 still runs on JDK 17, so CI and
+      the release workflow are unchanged.
+- [x] **Built-in Kotlin.**
+  - `org.jetbrains.kotlin.android` is gone from both modules, the root build and `[plugins]`.
+  - AGP asks for Kotlin 2.2.10, and Gradle resolves it to the 2.3.21 that the Compose and serialization
+    plugins bring, so Kotlin stays at 2.3.21.
+  - `kotlin { compilerOptions { jvmTarget } }` works unchanged.
+- [x] **`applicationVariants` is gone.** The APK is still named `ember-<version>.apk` (the release
+      workflow publishes it under that name), now set through `androidComponents.onVariants`.
+- [x] **`sourceSets` `srcDirs(…)`** is deprecated: `assets.directories += …` in `core`.
+- [x] **JUnit Platform launcher.** Gradle 9 no longer supplies it, so `junit-platform-launcher` 1.10.3 is
+      declared `testRuntimeOnly` in both modules.
+- [x] **Hilt 2.61.** It works with KSP 2.3.16 and Kotlin 2.3.21. Kotlin 2.4 isn't needed: a 2.3 compiler
+      reads Readium's 2.4 metadata.
+- [x] **compileSdk 37, desugar_jdk_libs 2.1.5.** targetSdk stays 36.
+- [x] **Other plugins unchanged.** ktlint 12.1.2, AboutLibraries 11.6.3 and Room's plugin all work on
+      Gradle 9.6 and AGP 9.5. Newer releases exist (ktlint 15, AboutLibraries 15) if wanted later.
+- [x] **Lint.** AGP 9's lint found one new error: an unmarked use of Media3's unstable `sessionExtras`
+      (`AudiobookViewModel.connectToService`), now opted in. That leaves the 3 older errors.
+- [x] **Checks:**
+  - `assembleDebug`, `assembleRelease` (R8) and `bundleRelease` pass;
+  - 829 unit tests pass, with 8 skipped on Windows;
+  - `ktlintCheck` passes;
+  - on the phone: library, an EPUB (open at the synced position, turn a page, push on close), an
+    audiobook (play, pause, sleep timer set and turned off) and a PDF.
 
 ## Step 3: Readium 3.4.0
 
