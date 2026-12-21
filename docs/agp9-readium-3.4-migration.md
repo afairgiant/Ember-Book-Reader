@@ -40,8 +40,10 @@ Each step: unit tests, `assembleDebug` and `assembleRelease` (R8), and a device 
 
 Went to the newest stable AGP, **9.5.3**, rather than 9.1: same work, and nothing to redo later. What it took:
 
-- [x] **AGP 9.5.3 and Gradle 9.6.0**, the minimum for AGP 9.5. AGP 9.5 still runs on JDK 17, so CI and
-      the release workflow are unchanged.
+- [x] **AGP 9.5.3 and Gradle 9.6.0**, the minimum for AGP 9.5. AGP 9.5 still runs on JDK 17.
+      The release workflow did need one change, found only when v0.21.0 was tagged: AGP 9 doesn't create
+      `testReleaseUnitTest` (unit tests run for debug only), so its `-x testReleaseUnitTest` stopped the
+      build before it began. It was removed.
 - [x] **Built-in Kotlin.**
   - `org.jetbrains.kotlin.android` is gone from both modules, the root build and `[plugins]`.
   - AGP asks for Kotlin 2.2.10, and Gradle resolves it to the 2.3.21 that the Compose and serialization

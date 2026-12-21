@@ -41,7 +41,7 @@ jobs:
 
       - name: Build release APK + AAB (signed)
         if: env.HAS_SIGNING == 'true'
-        run: ./gradlew assembleRelease bundleRelease --parallel --build-cache -x lintDebug -x testDebugUnitTest -x lintRelease -x testReleaseUnitTest
+        run: ./gradlew assembleRelease bundleRelease --parallel --build-cache -x lintDebug -x testDebugUnitTest -x lintRelease
         env:
           SIGNING_KEYSTORE_PATH: keystore.jks
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -50,7 +50,7 @@ jobs:
 
       - name: Build release APK (unsigned fallback)
         if: env.HAS_SIGNING != 'true'
-        run: ./gradlew assembleRelease --parallel --build-cache -x lintDebug -x testDebugUnitTest -x lintRelease -x testReleaseUnitTest
+        run: ./gradlew assembleRelease --parallel --build-cache -x lintDebug -x testDebugUnitTest -x lintRelease
 
       - name: Prepare artifacts
         run: |
