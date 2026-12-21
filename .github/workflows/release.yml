@@ -82,11 +82,15 @@ jobs:
             CHANGES=$(git log -20 --pretty=format:"- %s" --no-merges | grep -v "Co-Authored-By")
           fi
 
-          # Categorize changes
-          FEATURES=$(echo "$CHANGES" | grep -i "^- feat:" | sed 's/^- feat: /- /' || true)
-          FIXES=$(echo "$CHANGES" | grep -i "^- fix:" | sed 's/^- fix: /- /' || true)
-          OTHER=$(echo "$CHANGES" | grep -iv "^- feat:\|^- fix:\|^- chore:\|^- style:\|^- docs:\|^- perf:" || true)
-          CHORES=$(echo "$CHANGES" | grep -i "^- chore:\|^- style:\|^- docs:\|^- perf:" | sed 's/^- \(chore\|style\|docs\|perf\): /- /' || true)
+          # Categorize changes. Commits are "type: text" or "type(scope): text" (a "!" may follow
+          # either). The type is dropped from the line and the scope kept as a lead-in.
+          tidy() { sed -E 's/^- [A-Za-z]+(\(([^)]*)\))?!?: /- \2: /; s/^- : /- /'; }
+          pick() { { echo "$CHANGES" | grep -iE "^- ($1)(\([^)]*\))?!?: " || true; } | tidy; }
+          FEATURES=$(pick 'feat')
+          FIXES=$(pick 'fix')
+          CHORES=$(pick 'chore|ci|build|style|docs|test')
+          OTHER=$( { echo "$CHANGES" | grep -ivE "^- (feat|fix|chore|ci|build|style|docs|test)(\([^)]*\))?!?: " || true; } \
+            | sed -E 's/^- (refactor|perf)(\(([^)]*)\))?!?: /- \3: /; s/^- : /- /')
 
           {
             echo "body<<CHANGELOG_EOF"
