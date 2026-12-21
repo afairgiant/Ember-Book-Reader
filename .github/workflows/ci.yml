@@ -24,15 +24,17 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Lint, unit tests and the build each fail the run. The later ones still run after an
+      # earlier one fails (not after a cancel), so one run reports every problem.
       - name: Lint
         run: ./gradlew lintDebug
-        continue-on-error: true
 
       - name: Unit tests
+        if: ${{ !cancelled() }}
         run: ./gradlew testDebugUnitTest
-        continue-on-error: true
 
       - name: Build debug APK
+        if: ${{ !cancelled() }}
         run: ./gradlew assembleDebug
 
       - name: Upload lint results
