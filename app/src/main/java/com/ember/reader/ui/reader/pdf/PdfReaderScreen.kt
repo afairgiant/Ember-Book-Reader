@@ -31,9 +31,7 @@ import com.ember.reader.ui.reader.common.ReaderUiState
 import com.ember.reader.ui.reader.common.ReaderViewModel
 import com.ember.reader.ui.reader.common.SyncConflictDialog
 import com.ember.reader.ui.reader.common.TableOfContentsSheet
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
 import org.readium.adapter.pdfium.navigator.PdfiumPreferences
 import org.readium.adapter.pdfium.navigator.PdfiumSettings
 import org.readium.r2.navigator.pdf.PdfNavigatorFactory
@@ -68,20 +66,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
-                    // On the last page the navigator still holds the page it was on before
-                    // (it can't report the last), so the PDF view decides; see PdfLastPage.
-                    val onLastPage = pdfViewOf(navigator)?.showsLastPage() == true
-                    val latest = if (onLastPage) {
-                        viewModel.pdfLastPageLocator
-                    } else {
-                        navigator?.currentLocator?.value
-                    }
-                    // A rotation rebuilds the navigator at its own saved page, never the last:
-                    // have the new one sent there. Only ever set here, so a jump still pending
-                    // (rotated while opening) isn't lost.
-                    if (onLastPage && activity?.isChangingConfigurations == true) {
-                        viewModel.pdfLastPagePending = true
-                    }
+                    val latest = navigator?.currentLocator?.value
                     if (latest != null) {
                         viewModel.saveProgressLatest(latest)
                     } else {
@@ -159,19 +144,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
         if (preferences.volumePageTurn && nav != null) {
             com.ember.reader.MainActivity.volumeKeyHandler = { forward ->
                 scope.launch {
-                    // The navigator can't turn onto the last page or back off it (it doesn't
-                    // know it's there after a jump; see PdfLastPage): the view does those two.
-                    val pdfView = pdfViewOf(nav)
-                    val shown = pdfView?.shownPage()
-                    val pageCount = pdfView?.pageCount ?: 0
-                    when {
-                        shown != null && !forward && isLastPdfPage(shown, pageCount) ->
-                            pdfView.jumpTo(shown - 2, false)
-                        shown != null && forward && isLastPdfPage(shown + 1, pageCount) ->
-                            pdfView.jumpTo(shown, false)
-                        forward -> nav.goForward()
-                        else -> nav.goBackward()
-                    }
+                    if (forward) nav.goForward() else nav.goBackward()
                 }
             }
         } else {
@@ -190,63 +163,29 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
             val totalPages = state.publication.metadata.numberOfPages ?: 0
 
             // Goes to [page], counted from 1; false when it can't, so the caller can fall back.
-            // The last page goes through the PDF view, as no locator reaches it (see
-            // PdfLastPage); any other the roundabout locator way.
             suspend fun goToPdfPage(page: Int): Boolean {
-                val pdfView = pdfViewOf(navigator)
-                if (pdfView != null && isLastPdfPage(page, totalPages)) {
-                    return pdfView.showLastPage()
-                }
                 val target = state.publication.locatorOpeningPdfPage(page) ?: return false
                 return navigator?.go(target) == true
             }
 
-            // The navigator reports nothing on the last page, so the page label, the bookmark
-            // button and the saved progress would keep the page before; it can also report its
-            // own starting page after a jump there. And leaving the last page it may report
-            // nothing either (its own locator hasn't changed). So watch the view: whenever it
-            // and the reader disagree about being on the last page, put the reader right.
-            LaunchedEffect(navigator) {
-                val nav = navigator ?: return@LaunchedEffect
-                val lastPage = viewModel.pdfLastPageLocator ?: return@LaunchedEffect
-                while (true) {
-                    delay(LAST_PAGE_POLL_MS)
-                    val onLastPage = pdfViewOf(nav)?.showsLastPage() ?: continue
-                    val readerOnLastPage = viewModel.currentLocator.value == lastPage
-                    if (onLastPage && !readerOnLastPage) {
-                        viewModel.onLocatorChanged(lastPage)
-                    } else if (!onLastPage && readerOnLastPage) {
-                        viewModel.onLocatorChanged(nav.currentLocator.value)
-                    }
-                }
-            }
             val loc = currentLocator
-            // Derive current page from totalProgression (more reliable than position)
-            val currentPage = if (loc != null && totalPages > 0) {
-                pdfPageShown(loc.locations.totalProgression ?: 0.0, totalPages)
-            } else {
-                null
-            }
+            val currentPage = if (loc != null && totalPages > 0) pdfPageOf(loc, totalPages) else null
             val hasBookmark = currentPage != null && bookmarks.any { PdfBookmarkPage.of(it.locatorJson) == currentPage }
 
-            // Bookmarks from before pages were kept get theirs, so that they can sync too.
+            // Bookmarks from before pages were kept get theirs, so that they can sync too. Their
+            // locators come from Readium 3.1.2, which was a page out (see legacyPdfPageOf).
             LaunchedEffect(bookmarks, totalPages) {
                 if (totalPages > 0) {
                     viewModel.keepPdfBookmarkPages { locatorJson ->
-                        locatorJson.toLocator()?.locations?.totalProgression?.let { pdfPageShown(it, totalPages) }
+                        locatorJson.toLocator()?.locations?.totalProgression?.let { legacyPdfPageOf(it, totalPages) }
                     }
                 }
             }
 
             val displayLocator = if (loc != null && currentPage != null) {
-                val pageBasedProgression = if (totalPages <= 1) {
-                    1.0
-                } else {
-                    ((currentPage - 1).toDouble() / (totalPages - 1)).coerceIn(0.0, 1.0)
-                }
                 loc.copy(
                     locations = loc.locations.copy(
-                        totalProgression = pageBasedProgression
+                        totalProgression = pdfPercentageOf(currentPage, totalPages).toDouble()
                     ),
                     title = "Page $currentPage of $totalPages"
                 )
@@ -295,7 +234,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                     fragmentClass = PdfNavigatorFragment::class.java,
                     fragmentFactory = PdfNavigatorFactory(
                         publication = state.publication,
-                        pdfEngineProvider = PdfiumEngineProvider()
+                        pdfEngineProvider = emberPdfEngineProvider()
                     ).createFragmentFactory(
                         // After a rotation, carry on from the page being read.
                         initialLocator = viewModel.currentLocator.value ?: state.initialLocator,
@@ -316,11 +255,6 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                         fragment.view?.let { root ->
                             findPdfView(root)?.setBackgroundColor(android.graphics.Color.DKGRAY)
                                 ?: root.setBackgroundColor(android.graphics.Color.DKGRAY)
-                        }
-                        // Opened or rotated on the last page: no locator gets the navigator there.
-                        if (viewModel.pdfLastPagePending) {
-                            viewModel.pdfLastPagePending = false
-                            scope.launch { pdfViewOf(fragment)?.showLastPage() }
                         }
                     }
                 )
@@ -424,8 +358,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                     currentLocator = currentLocator,
                     onNavigate = { locator ->
                         scope.launch {
-                            // An entry names its page; the navigator has to be asked for it
-                            // the same roundabout way as any other page number.
+                            // An entry names its page: open that page's position.
                             val page = pdfPageOfFragments(locator.locations.fragments)
                             if (page == null || !goToPdfPage(page)) navigator?.go(locator)
                         }
@@ -473,7 +406,13 @@ private fun com.ember.reader.core.model.ReaderPreferences.toPdfiumPreferences():
     }
 }
 
-/** Recursively find the PDFView (com.github.barteksc.pdfviewer.PDFView) in the view tree */
-
-/** How often the reader checks whether the PDF view has reached the last page (see PdfLastPage). */
-private const val LAST_PAGE_POLL_MS = 400L
+/** The PDF view inside the navigator's views, found by name: Readium keeps its class to itself. */
+private fun findPdfView(view: android.view.View): android.view.View? {
+    if (view.javaClass.name.contains("PDFView")) return view
+    if (view is android.view.ViewGroup) {
+        for (i in 0 until view.childCount) {
+            findPdfView(view.getChildAt(i))?.let { return it }
+        }
+    }
+    return null
+}

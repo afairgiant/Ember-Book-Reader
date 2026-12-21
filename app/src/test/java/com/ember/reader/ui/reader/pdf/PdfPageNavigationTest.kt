@@ -1,12 +1,18 @@
 package com.ember.reader.ui.reader.pdf
 
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.readium.r2.shared.publication.Locator
 
 class PdfPageNavigationTest {
+
+    // A real Locator needs Android's URI parser for its href, which unit tests lack.
+    private fun locator(position: Int? = null, totalProgression: Double? = null): Locator = mockk {
+        every { locations } returns Locator.Locations(position = position, totalProgression = totalProgression)
+    }
 
     @Test
     fun `a percentage gives back the page it was saved from`() {
@@ -17,27 +23,39 @@ class PdfPageNavigationTest {
     }
 
     @Test
-    fun `a page is opened with the position after it`() {
-        assertEquals(2, positionOpeningPdfPage(page = 1, pageCount = 232))
-        assertEquals(101, positionOpeningPdfPage(page = 100, pageCount = 232))
+    fun `a page is saved as a percentage that runs from the first page to the last`() {
+        assertEquals(0f, pdfPercentageOf(1, pageCount = 10))
+        assertEquals(1f, pdfPercentageOf(10, pageCount = 10))
+        assertEquals(1f, pdfPercentageOf(1, pageCount = 1))
+        for (page in 1..232) {
+            assertEquals(page, pdfPageAt(pdfPercentageOf(page, pageCount = 232), pageCount = 232))
+        }
     }
 
     @Test
-    fun `the last page and anything past it open the last position there is`() {
-        assertEquals(232, positionOpeningPdfPage(page = 232, pageCount = 232))
-        assertEquals(232, positionOpeningPdfPage(page = 500, pageCount = 232))
-        assertNull(positionOpeningPdfPage(page = 3, pageCount = 0))
+    fun `the page a locator is on is its position, first and last included`() {
+        assertEquals(1, pdfPageOf(locator(position = 1, totalProgression = 0.0), pageCount = 10))
+        assertEquals(4, pdfPageOf(locator(position = 4, totalProgression = 0.3), pageCount = 10))
+        assertEquals(10, pdfPageOf(locator(position = 10, totalProgression = 0.9), pageCount = 10))
+        assertEquals(10, pdfPageOf(locator(position = 12), pageCount = 10))
     }
 
     @Test
-    fun `the page shown comes from the progression, and the last page from its start on`() {
-        assertEquals(1, pdfPageShown(0.0, pageCount = 232))
-        assertEquals(200, pdfPageShown(200.0 / 232, pageCount = 232))
-        // The page before the last is not the last: a tolerance here saved it as 100%.
-        assertEquals(231, pdfPageShown(231.0 / 232, pageCount = 232))
-        assertEquals(229, pdfPageShown(229.0 / 232, pageCount = 232))
-        assertEquals(232, pdfPageShown(1.0, pageCount = 232))
-        assertEquals(1, pdfPageShown(0.4, pageCount = 1))
+    fun `a locator without a position gives its page from where the page starts`() {
+        assertEquals(1, pdfPageOf(locator(totalProgression = 0.0), pageCount = 10))
+        assertEquals(7, pdfPageOf(locator(totalProgression = 0.6), pageCount = 10))
+        assertEquals(10, pdfPageOf(locator(totalProgression = 0.9), pageCount = 10))
+        assertEquals(1, pdfPageOf(locator(), pageCount = 10))
+    }
+
+    @Test
+    fun `a locator saved under Readium 3_1_2 was a page out, and is read that way`() {
+        // Showing page k, 3.1.2 reported the position after it: progression k / pages.
+        assertEquals(1, legacyPdfPageOf(1.0 / 10, pageCount = 10))
+        assertEquals(4, legacyPdfPageOf(4.0 / 10, pageCount = 10))
+        assertEquals(9, legacyPdfPageOf(9.0 / 10, pageCount = 10))
+        assertEquals(1, legacyPdfPageOf(0.0, pageCount = 10))
+        assertEquals(1, legacyPdfPageOf(0.4, pageCount = 1))
     }
 
     @Test
@@ -47,20 +65,5 @@ class PdfPageNavigationTest {
         assertNull(pdfPageOfFragments(listOf("chapter-2")))
         assertNull(pdfPageOfFragments(listOf("page=0")))
         assertNull(pdfPageOfFragments(emptyList()))
-    }
-
-    @Test
-    fun `only the last page of a document of several counts as the last page`() {
-        assertTrue(isLastPdfPage(10, pageCount = 10))
-        assertTrue(isLastPdfPage(11, pageCount = 10))
-        assertFalse(isLastPdfPage(9, pageCount = 10))
-        assertFalse(isLastPdfPage(1, pageCount = 1))
-        assertFalse(isLastPdfPage(5, pageCount = 0))
-    }
-
-    @Test
-    fun `a book saved at 100 percent is on its last page, one just before it is not`() {
-        assertTrue(isLastPdfPage(pdfPageAt(1f, pageCount = 10), pageCount = 10))
-        assertFalse(isLastPdfPage(pdfPageAt(8f / 9, pageCount = 10), pageCount = 10))
     }
 }

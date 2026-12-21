@@ -11,6 +11,27 @@ import org.junit.jupiter.api.Test
 class CfiLocatorConverterTest {
 
     @Nested
+    inner class PdfPage {
+
+        private fun pdfLocator(position: Int?) = JSONObject().apply {
+            put("href", "book.pdf")
+            put("locations", JSONObject().apply { position?.let { put("position", it) } })
+        }.toString()
+
+        @Test
+        fun `a PDF locator's page is its position, first page included`() {
+            assertEquals(1, CfiLocatorConverter.pdfPage(pdfLocator(1)))
+            assertEquals(12, CfiLocatorConverter.pdfPage(pdfLocator(12)))
+        }
+
+        @Test
+        fun `a locator without a position has no page`() {
+            assertNull(CfiLocatorConverter.pdfPage(pdfLocator(null)))
+            assertNull(CfiLocatorConverter.pdfPage("not json"))
+        }
+    }
+
+    @Nested
     inner class ExtractCfi {
 
         @Test

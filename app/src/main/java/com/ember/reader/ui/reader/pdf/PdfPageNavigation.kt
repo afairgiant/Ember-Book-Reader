@@ -1,21 +1,33 @@
 package com.ember.reader.ui.reader.pdf
 
 import kotlin.math.roundToInt
+import org.readium.adapter.pdfium.navigator.PdfiumDefaults
+import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
+import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.positions
 
-/** The locator that makes the PDF navigator open [page] (counted from 1). */
+/**
+ * The PDF engine Ember reads with: pages in one vertical scroll. Readium 3.4 shows them side by
+ * side unless told otherwise. Used for the reader and for the navigator restored after a rotation.
+ */
+@OptIn(ExperimentalReadiumApi::class)
+internal fun emberPdfEngineProvider(): PdfiumEngineProvider =
+    PdfiumEngineProvider(defaults = PdfiumDefaults(scroll = true))
+
+/** The locator that makes the PDF navigator open [page] (counted from 1): its position. */
 internal suspend fun Publication.locatorOpeningPdfPage(page: Int): Locator? {
     val positions = positions()
-    return positionOpeningPdfPage(page, pageCount = positions.size)?.let { positions.getOrNull(it - 1) }
+    if (positions.isEmpty()) return null
+    return positions[page.coerceIn(1, positions.size) - 1]
 }
 
 /** The locator that makes the PDF navigator open the page a saved [percentage] (0-1) stands for. */
 internal suspend fun Publication.locatorOpeningPdfPercentage(percentage: Float): Locator? {
-    val positions = positions()
-    val page = pdfPageAt(percentage, pageCount = positions.size)
-    return positionOpeningPdfPage(page, pageCount = positions.size)?.let { positions.getOrNull(it - 1) }
+    val pageCount = positions().size
+    if (pageCount == 0) return null
+    return locatorOpeningPdfPage(pdfPageAt(percentage, pageCount))
 }
 
 /**
@@ -27,27 +39,30 @@ internal fun pdfPageAt(percentage: Float, pageCount: Int): Int {
     return (percentage * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1) + 1
 }
 
-/**
- * The position (counted from 1) that makes the navigator open [page] (counted from 1).
- *
- * Readium 3.1.2's Pdfium navigator is one page out in both directions: asked to go to
- * position N it shows page N - 1, and showing page N it reports position N + 1. Its own
- * locators therefore round-trip, but a page number from elsewhere has to be asked for as
- * the position after it. The last page has no such position and cannot be reached this
- * way; the page before it is the closest.
- */
-internal fun positionOpeningPdfPage(page: Int, pageCount: Int): Int? =
-    if (pageCount < 1) null else (page.coerceAtLeast(1) + 1).coerceAtMost(pageCount)
+/** The percentage (0-1) the reader saves for [page] (counted from 1) of [pageCount]. */
+internal fun pdfPercentageOf(page: Int, pageCount: Int): Float {
+    if (pageCount <= 1) return 1f
+    return ((page - 1).toFloat() / (pageCount - 1)).coerceIn(0f, 1f)
+}
 
 /**
- * The page (counted from 1) the navigator is showing, from the progression it reports.
- *
- * Showing page k it reports the position after it, whose progression is k / pages, so the
- * page is that times the page count. The last page reports nothing at all: Ember gives the
- * view model a progression of 1.0 for it instead (see `lastPdfPageLocator`), which comes out
- * as the last page here.
+ * The page (counted from 1) a locator from the PDF navigator is on: its position. One without a
+ * position gives it from its progression, which is (page - 1) / pages.
  */
-internal fun pdfPageShown(totalProgression: Double, pageCount: Int): Int {
+internal fun pdfPageOf(locator: Locator, pageCount: Int): Int {
+    if (pageCount <= 1) return 1
+    val page = locator.locations.position
+        ?: ((locator.locations.totalProgression ?: 0.0) * pageCount).roundToInt() + 1
+    return page.coerceIn(1, pageCount)
+}
+
+/**
+ * The page (counted from 1) a locator saved by Readium 3.1.2's PDF navigator was on, from its
+ * progression. That navigator was a page out: showing page k it reported the position after it,
+ * whose progression is k / pages. Only for locators stored before Ember moved to Readium 3.4:
+ * PDF bookmarks from then that were never given their page.
+ */
+internal fun legacyPdfPageOf(totalProgression: Double, pageCount: Int): Int {
     if (pageCount <= 1) return 1
     return (totalProgression * pageCount).roundToInt().coerceIn(1, pageCount)
 }
