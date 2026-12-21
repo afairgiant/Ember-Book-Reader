@@ -44,12 +44,11 @@ import com.ember.reader.core.sync.RepairSummary
 import com.ember.reader.core.sync.SourceOutcome
 import com.ember.reader.ui.reader.epub.AutoScrollSpeed
 import com.ember.reader.ui.reader.epub.ReadAloud
-import com.ember.reader.ui.reader.pdf.isLastPdfPage
-import com.ember.reader.ui.reader.pdf.lastPdfPageLocator
+import com.ember.reader.ui.reader.pdf.legacyPdfPageOf
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPage
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPercentage
-import com.ember.reader.ui.reader.pdf.pdfPageAt
-import com.ember.reader.ui.reader.pdf.pdfPageShown
+import com.ember.reader.ui.reader.pdf.pdfPageOf
+import com.ember.reader.ui.reader.pdf.pdfPercentageOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import javax.inject.Inject
@@ -195,17 +194,6 @@ class ReaderViewModel @Inject constructor(
     private val _highlights = MutableStateFlow<List<Highlight>>(emptyList())
     val highlights: StateFlow<List<Highlight>> = _highlights.asStateFlow()
 
-    /**
-     * The PDF should show its last page once the next navigator has loaded: it was opened on
-     * it, or the screen rotated while on it. No locator gets there (see PdfLastPage), so the
-     * screen jumps there itself and clears this. Kept here so it outlives a rotation.
-     */
-    var pdfLastPagePending: Boolean = false
-
-    /** A PDF's last page as a locator, which its navigator never reports (see PdfLastPage). */
-    var pdfLastPageLocator: Locator? = null
-        private set
-
     private val _currentLocator = MutableStateFlow<Locator?>(null)
     val currentLocator: StateFlow<Locator?> = _currentLocator.asStateFlow()
 
@@ -273,18 +261,16 @@ class ReaderViewModel @Inject constructor(
         val spine = viewModelScope.async(Dispatchers.Default) { pub.loadEpubSpine() }
 
         val localProgress = readingProgressRepository.getByBookId(bookId)
-        // Try to restore position from saved Readium locator first,
-        // fall back to converting percentage → locator if no locator saved
-        // (happens when progress was pulled from server without locator data)
-        var initialLocator = localProgress?.locatorJson?.toLocator()
-        if (initialLocator == null && localProgress != null && localProgress.percentage > 0f) {
-            // A PDF's percentage counts pages its own way, and its navigator opens the page
-            // before the position it is given; locateProgression would land a page early.
-            initialLocator = if (loadedBook.format == BookFormat.PDF) {
-                pub.locatorOpeningPdfPercentage(localProgress.percentage)
-            } else {
-                pub.locateProgression(localProgress.percentage.toDouble())
-            }
+        var initialLocator = if (loadedBook.format == BookFormat.PDF) {
+            // A PDF opens at the page its percentage stands for, never its saved locator: one
+            // saved under Readium 3.1.2 is a page out, and nothing tells it from a newer one.
+            // The percentage was always worked out from the page on screen.
+            localProgress?.takeIf { it.percentage > 0f }?.let { pub.locatorOpeningPdfPercentage(it.percentage) }
+        } else {
+            // The saved Readium locator first; the percentage when there is none (progress
+            // pulled from the server comes without one).
+            localProgress?.locatorJson?.toLocator()
+                ?: localProgress?.takeIf { it.percentage > 0f }?.let { pub.locateProgression(it.percentage.toDouble()) }
         }
 
         // Asked to open at a bookmark or highlight: that comes before where the book was
@@ -292,23 +278,14 @@ class ReaderViewModel @Inject constructor(
         // reader is sent on to its CFI once the chapter is up.
         val targetLocatorJson = targetLocatorJson()
         targetLocatorJson?.toLocator(pub, spine.await())?.let { initialLocator = it }
-        // A PDF bookmark is opened by its page: one from the server has no locator to open,
-        // and the page says where it is more surely than the reader's own locator does.
-        targetLocatorJson?.let(PdfBookmarkPage::of)?.let { page ->
-            pub.locatorOpeningPdfPage(page)?.let { initialLocator = it }
-        }
-        // No locator opens a PDF's last page (see PdfLastPage): the screen goes there itself.
-        if (loadedBook.format == BookFormat.PDF) {
-            val pageCount = pub.positions().size
-            // Opened at a bookmark or highlight: only its own page counts, never where the book
-            // was left (a bookmark from before pages were kept has none, and opens by locator).
-            val targetPage = if (targetLocatorJson != null) {
-                PdfBookmarkPage.of(targetLocatorJson)
-            } else {
-                localProgress?.takeIf { it.percentage > 0f }?.let { pdfPageAt(it.percentage, pageCount) }
-            }
-            pdfLastPagePending = targetPage != null && isLastPdfPage(targetPage, pageCount)
-            pdfLastPageLocator = pub.lastPdfPageLocator()
+        // A PDF bookmark is opened by its page: one from the server has no locator to open.
+        // One from before pages were kept has a Readium 3.1.2 locator, a page out; its page is
+        // worked out the old way (see legacyPdfPageOf).
+        if (targetLocatorJson != null && loadedBook.format == BookFormat.PDF) {
+            val page = PdfBookmarkPage.of(targetLocatorJson)
+                ?: targetLocatorJson.toLocator()?.locations?.totalProgression
+                    ?.let { legacyPdfPageOf(it, pub.positions().size) }
+            page?.let { pub.locatorOpeningPdfPage(it) }?.let { initialLocator = it }
         }
 
         // Wait for the real (DataStore-backed) preferences before handing the
@@ -792,25 +769,11 @@ class ReaderViewModel @Inject constructor(
     }
 
     private suspend fun saveProgress(locator: Locator) {
-        // For PDFs, use page-based progress: (currentPage + 1) / totalPages
-        // totalProgression reports start-of-page which means last page never reaches 100%
-        val percentage = if (book?.format == com.ember.reader.core.model.BookFormat.PDF) {
-            val totalPages = publication?.metadata?.numberOfPages
-            val totalProg = locator.locations.totalProgression
-            when {
-                totalProg != null && totalPages != null && totalPages > 0 -> {
-                    // The page the navigator shows (1.0 for the last page, which Ember reports
-                    // itself: see PdfLastPage), as a page-based percentage.
-                    val currentPage = pdfPageShown(totalProg, totalPages)
-                    if (totalPages <= 1) {
-                        1f
-                    } else {
-                        ((currentPage - 1).toFloat() / (totalPages - 1)).coerceIn(0f, 1f)
-                    }
-                }
-                // Last resort
-                else -> locator.toPercentage()
-            }
+        // A PDF's percentage goes by page, (page - 1) / (pages - 1), so its last page is 100%:
+        // Readium's progression is where a page starts, and the last page's is below 1.
+        val totalPages = publication?.metadata?.numberOfPages
+        val percentage = if (book?.format == BookFormat.PDF && totalPages != null && totalPages > 0) {
+            pdfPercentageOf(pdfPageOf(locator, totalPages), totalPages)
         } else {
             locator.toPercentage()
         }

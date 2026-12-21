@@ -13,7 +13,7 @@ Ember is a modern Android EPUB/PDF reader app. Primary companion to self-hosted 
 ### Tech Stack
 - **Language**: Kotlin
 - **UI**: Jetpack Compose + Material 3 (Material You)
-- **Reader**: Readium Kotlin Toolkit 3.1.2 (Fragment-based navigator wrapped in Compose)
+- **Reader**: Readium Kotlin Toolkit 3.4.0 (Fragment-based navigator wrapped in Compose)
 - **Database**: Room (SQLite)
 - **Networking**: Ktor Client + Kotlin Serialization
 - **DI**: Hilt

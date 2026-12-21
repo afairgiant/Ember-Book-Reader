@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +90,7 @@ private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 @Composable
 fun DevLogScreen(onNavigateBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -118,7 +120,7 @@ fun DevLogScreen(onNavigateBack: () -> Unit) {
                 IconButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Ember Logs", DevLog.allText()))
-                    Toast.makeText(context, context.getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, resources.getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
                 }) {
                     Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.copy_all))
                 }

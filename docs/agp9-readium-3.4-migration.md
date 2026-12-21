@@ -1,6 +1,6 @@
 # Migration plan: AGP 9 and Readium 3.4.0
 
-Status: steps 1 and 2 **done** (#113; AGP 9.5.3); step 3, Readium 3.4.0, **next**.
+Status: **done**. Step 1 #113, step 2 #115 (AGP 9.5.3), step 3 Readium 3.4.0 (see its section).
 Written 2026-12-20 from what was found while trying to upgrade Readium for one bug.
 
 ## Why
@@ -32,7 +32,7 @@ AGP 9 then unlocks the rest:
 
 1. **#113: Kotlin 2.3.21, KSP 2.3.16 (KSP2), Hilt 2.58, Room 2.8.4, serialization 1.11.0.** Merged.
 2. **AGP 9 migration** (its own PR; build only, no behaviour change). Done: AGP 9.5.3, see below.
-3. **Readium 3.4.0** (its own PR), including the PDF changes below.
+3. **Readium 3.4.0** (its own PR), including the PDF changes below. Done.
 
 Each step: unit tests, `assembleDebug` and `assembleRelease` (R8), and a device pass (below).
 
@@ -66,7 +66,40 @@ Went to the newest stable AGP, **9.5.3**, rather than 9.1: same work, and nothin
   - on the phone: library, an EPUB (open at the synced position, turn a page, push on close), an
     audiobook (play, pause, sleep timer set and turned off) and a PDF.
 
-## Step 3: Readium 3.4.0
+## Step 3: Readium 3.4.0 (done)
+
+What it took, beyond the plan below:
+
+- **Readium's newer libraries are now Ember's too.** Readium 3.4.0 brings newer versions at run time:
+  - Compose 1.10/1.11, lifecycle 2.11, androidx core 1.19, fragment 1.9;
+  - Media3 1.11, coroutines 1.11, jsoup 1.23.
+
+  Ember compiled against its own older versions and ran on these. That crashed the book detail page
+  (`NoSuchMethodError` on Compose's `FlowRow`). Ember now declares them itself (Compose BOM
+  2026.06.01, Compose 1.11.4, Material3 1.4.0), so it compiles against what runs. When Readium is
+  bumped again, compare `:app:dependencies` for `debugCompileClasspath` and `debugRuntimeClasspath`.
+- **Plan kept:**
+  - PDFs open from their percentage;
+  - a bookmark without a page uses the 3.1.2 formula (`legacyPdfPageOf`), both to open it and to
+    give it its page;
+  - page = locator position everywhere else;
+  - `PdfLastPage.kt`, the last-page code from #114 and the `compileOnly` AndroidPdfViewer are gone;
+  - one `emberPdfEngineProvider()` (vertical scroll) serves the reader and the rotation restore.
+- **Lint.** The newer Compose lint flags string resources read through `LocalContext` in composables
+  (`LocalContextGetResourceValueCall`): the audiobook skip sheet and the dev log screen now use
+  `LocalResources`. `lintDebug` is back to the 3 older errors.
+- **`migrateLegacyPdfiumLocator()` wasn't needed.** No stored PDF locator is opened as it is.
+  `CfiLocatorConverter.pdfPage` reads position = page. It's used only when Grimmory has no page count;
+  otherwise the page comes from the percentage, which is right for old rows too.
+- **Checked on the phone:**
+  - a progress row saved under 3.1.2 at page 4 (`position 5`) opens on page 4;
+  - the first page now reports "Page 1";
+  - the bar reaches page 10 at 100%, and rotation stays on page 10;
+  - reopening at 100% opens page 10, and scrolling back saves page 9 as `position 9`;
+  - the bookmark dialog shows the right page;
+  - EPUB sync, the audiobook (play, sleep timer), Browse, library filters, Settings and Stats all work;
+    the book detail page no longer crashes.
+
 
 Source: Readium's `docs/migration-guide.md` and `CHANGELOG.md` at tag `3.4.0` (3.2.0 and 3.3.0 included).
 
@@ -114,9 +147,11 @@ a stored PDF locator's position.
 
 ### Tests
 
-- [ ] `PdfPageNavigationTest`: rewrite for position = page. Keep the legacy backfill formula tested.
-- [ ] `ReaderViewModelTest`: a PDF opens from its saved percentage, with a legacy locator present.
-- [ ] `ProgressSyncManagerTest`: the PDF page from a locator (`CfiLocatorConverter.pdfPage`).
+- [x] `PdfPageNavigationTest`: rewritten for position = page, the legacy formula tested on its own.
+- [ ] `ReaderViewModelTest`: a PDF opens from its saved percentage, with a legacy locator present. Not
+      done: loading a PDF publication in that test needs a lot of mocking. The rule rests on
+      `locatorOpeningPdfPercentage` and `pdfPageAt`, which are tested; checked on the phone instead.
+- [x] `ProgressSyncManagerTest` and `CfiLocatorConverterTest`: a PDF locator's page is its position.
 
 ## Device checks (each step)
 

@@ -2,30 +2,30 @@
 agp = "9.5.3"
 kotlin = "2.3.21"
 ksp = "2.3.16"
-compose-bom = "2024.12.01"
+compose-bom = "2026.06.01"
 compose-compiler = "1.5.15"
 hilt = "2.61"
 room = "2.8.4"
 ktor = "3.0.3"
 coil = "2.7.0"
-readium = "3.1.2"
-# The PDF view inside Readium 3.1.2's Pdfium navigator; keep in step with Readium.
-android-pdf-viewer = "3.2.8"
-jsoup = "1.18.1"
-coroutines = "1.9.0"
-lifecycle = "2.8.7"
+# Readium 3.4 brings newer androidx, Compose, Media3, coroutines and jsoup at run time. Keep
+# those versions here at least as new, so Ember compiles against what runs (else NoSuchMethodError).
+readium = "3.4.0"
+jsoup = "1.23.2"
+coroutines = "1.11.0"
+lifecycle = "2.11.0"
 navigation = "2.8.5"
 datastore = "1.1.1"
 security-crypto = "1.1.0-alpha06"
 work = "2.10.0"
 hilt-navigation-compose = "1.2.0"
 hilt-work = "1.2.0"
-fragment-ktx = "1.8.5"
-core-ktx = "1.15.0"
+fragment-ktx = "1.9.0"
+core-ktx = "1.19.0"
 activity-compose = "1.9.3"
 serialization = "1.11.0"
 timber = "5.0.1"
-media3 = "1.5.1"
+media3 = "1.11.0"
 desugar-jdk-libs = "2.1.5"
 aboutlibraries = "11.6.3"
 paging = "3.3.6"
@@ -101,7 +101,6 @@ coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
 
 # Readium
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
-android-pdf-viewer = { module = "com.github.marain87:AndroidPdfViewer", version.ref = "android-pdf-viewer" }
 readium-shared = { module = "org.readium.kotlin-toolkit:readium-shared", version.ref = "readium" }
 readium-streamer = { module = "org.readium.kotlin-toolkit:readium-streamer", version.ref = "readium" }
 readium-navigator = { module = "org.readium.kotlin-toolkit:readium-navigator", version.ref = "readium" }

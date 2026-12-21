@@ -4,7 +4,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentFactory
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.commitNow
-import org.readium.adapter.pdfium.navigator.PdfiumEngineProvider
+import com.ember.reader.ui.reader.pdf.emberPdfEngineProvider
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.pdf.PdfNavigatorFragment
 
@@ -20,7 +20,7 @@ import org.readium.r2.navigator.pdf.PdfNavigatorFragment
  */
 class RestoredFragmentFactory : FragmentFactory() {
     private val epubDummy = EpubNavigatorFragment.createDummyFactory()
-    private val pdfDummy = PdfNavigatorFragment.createDummyFactory(PdfiumEngineProvider())
+    private val pdfDummy = PdfNavigatorFragment.createDummyFactory(emberPdfEngineProvider())
 
     override fun instantiate(classLoader: ClassLoader, className: String): Fragment = when (className) {
         EpubNavigatorFragment::class.java.name -> epubDummy.instantiate(classLoader, className)
